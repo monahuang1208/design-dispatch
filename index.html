@@ -717,6 +717,7 @@ let S = {
   reviewFilter: {market:"",designer:"",jobType:""},
   expandedReview: null,
   expandedCells: new Set(),
+  reviewCollapsedYears: new Set(["2026"]),
   excelWeekOffset: 0, // 0=current week, -1=prev, +1=next etc
   excelSpan: 1, // 1=一週(5天) 2=兩週(10天)
   statsTimeRange: "all", // "all" | "custom"
@@ -868,6 +869,8 @@ function renderFreeRows(dates){
           >${ln.text}</div>
           <button onclick="toggleFreeLineStrike('${row.id}','${date}',${i})" title="刪除線"
             style="background:none;border:none;cursor:pointer;font-size:9px;padding:0 2px;color:${btnColor};line-height:1.5;flex-shrink:0">S̶</button>
+          <button onclick="deleteFreeLine('${row.id}','${date}',${i})" title="delete"
+            style="background:none;border:none;cursor:pointer;font-size:9px;padding:0 2px;color:#ddd;line-height:1.5;flex-shrink:0" onmouseover="this.style.color='#E74C3C'" onmouseout="this.style.color='#ddd'">×</button>
         </div>`;
       }).join("");
       return `<td style="vertical-align:top;border:1px solid #E8E8F0;padding:4px">
@@ -1017,18 +1020,14 @@ function renderExcel(cases){
       const isToday=date===todayStr;
       const onVacation=isDesignerOnVacation(designer,date);
 
-      if(onVacation){
-        return `<td class="excel-cell${isToday?" today-col":""}" style="background:#E3F2FD;position:relative">
-          <div style="text-align:center;padding:8px 4px;color:#1976D2;font-size:11px;font-weight:700">特休</div>
-        </td>`;
-      }
-
-      // 病假/其他假 → 顯示小標記但不阻擋派案
-      const otherVacs=isDesignerHasAnyVacation(designer,date).filter(v=>(v.vacType||"特休")!=="特休");
-      const otherVacBadge=otherVacs.length
-        ? otherVacs.map(v=>{
-            const col=v.vacType==="病假"?"#F9844A":"#43BCCD";
-            return `<div style="background:${col}22;border:1px solid ${col};border-radius:4px;padding:2px 5px;font-size:9px;color:${col};font-weight:700;margin-bottom:2px">${v.vacType}${v.hours?` ${v.hours}h`:""}</div>`;
+      // 特休/病假/其他 → 顯示小標記，均保留可排案
+      const allVacs=isDesignerHasAnyVacation(designer,date);
+      const vacBg=onVacation?"background:#EEF4FD;":"";
+      const otherVacBadge=allVacs.length
+        ? allVacs.map(v=>{
+            const vt=v.vacType||"特休";
+            const col=vt==="特休"?"#1976D2":vt==="病假"?"#F9844A":"#43BCCD";
+            return `<div style="background:${col}22;border:1px solid ${col};border-radius:4px;padding:2px 5px;font-size:9px;color:${col};font-weight:700;margin-bottom:2px">${vt}${v.hours?` ${v.hours}h`:""}</div>`;
           }).join("")
         : "";
 
@@ -1093,7 +1092,7 @@ function renderExcel(cases){
         ?`<div onclick="event.stopPropagation();toggleExpandCell('${cellKey}')" style="font-size:9px;color:#aaa;cursor:pointer;padding:2px 4px;text-align:center;margin-bottom:2px">收起</div>`
         :"";
 
-      return `<td class="excel-cell${isToday?" today-col":""}" style="vertical-align:top${isExpanded?";height:auto":""}">
+      return `<td class="excel-cell${isToday?" today-col":""}" style="vertical-align:top${isExpanded?";height:auto":""};${vacBg}">
         ${otherVacBadge}
         ${visible.join("")}
         ${overflowBtn}
@@ -1409,18 +1408,51 @@ function renderReview(){
     </div>`;
   }
 
+  const currentYear = new Date().getFullYear();
+  const yearSet = new Set(reviewedCases.map(c=>(c.date||"").slice(0,4)).filter(Boolean));
+  const years = [...yearSet].sort((a,b)=>b.localeCompare(a));
+
   function renderSection(label,cases,dotColor){
     if(!cases.length) return "";
-    return `<div style="margin-bottom:1.5rem">
+    return `<div style="margin-bottom:1rem">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;padding:.5rem 0;border-bottom:1px solid var(--border);margin-bottom:4px">${label} · ${cases.length}</div>
       ${cases.map(renderRow).join("")}
+    </div>`;
+  }
+
+  function renderYearBlock(year){
+    const yCases = reviewedCases.filter(c=>(c.date||"").startsWith(year));
+    if(!yCases.length) return "";
+    const yGood = yCases.filter(c=>c.review==="順利");
+    const yBad  = yCases.filter(c=>c.review==="有問題");
+    const isCollapsed = S.reviewCollapsedYears.has(year);
+    const isOld = parseInt(year) < currentYear;
+    const headerBg = isOld ? "#F5F5FA" : "#EEEEFF";
+    const headerColor = isOld ? "var(--text3)" : "var(--accent)";
+    return `<div style="margin-bottom:1.25rem;border:1.5px solid var(--border);border-radius:10px;overflow:hidden">
+      <div onclick="toggleReviewYear('${year}')" style="display:flex;align-items:center;gap:8px;padding:10px 14px;background:${headerBg};cursor:pointer;user-select:none">
+        <span style="font-size:13px;font-weight:800;color:${headerColor}">${year} 年度</span>
+        <span style="font-size:11px;color:var(--text3);margin-left:2px">· ${yCases.length} 筆 · 順利 ${yGood.length} · 有問題 ${yBad.length}</span>
+        <span style="margin-left:auto;font-size:11px;color:var(--text3)">${isCollapsed?"▶ 展開":"▼ 收起"}</span>
+      </div>
+      ${isCollapsed?"":
+        `<div style="padding:12px 14px">
+          ${renderSection("順利",yGood,"#27AE60")}
+          ${renderSection("有問題",yBad,"#C0392B")}
+        </div>`
+      }
     </div>`;
   }
 
   if(total===0&&!f.market&&!f.designer&&!f.jobType)
     return `<div>${filterBar}<div class="empty" style="padding:60px">尚無回顧記錄 — 在編輯案件中標記「回顧」後會顯示在此</div></div>`;
 
-  return `<div>${filterBar}${statsBar}${renderSection("順利",goodCases,"#27AE60")}${renderSection("有問題",badCases,"#C0392B")}</div>`;
+  return `<div>${filterBar}${statsBar}${years.map(renderYearBlock).join("")}</div>`;
+}
+function toggleReviewYear(year){
+  if(S.reviewCollapsedYears.has(year)) S.reviewCollapsedYears.delete(year);
+  else S.reviewCollapsedYears.add(year);
+  render();
 }
 function toggleExpandReview(id){
   S.expandedReview=S.expandedReview===id?null:id;
@@ -1623,7 +1655,7 @@ function renderModal(){
 function renderVacationModal(){
   if(!S.vacationModal) return "";
   const {designer}=S.vacationModal;
-  const existing=S.vacations.filter(v=>v.designer===designer);
+  const existing=S.vacations.filter(v=>v.designer===designer).sort((a,b)=>a.start.localeCompare(b.start));
   const VAC_COLORS={"特休":"#4361EE","病假":"#F9844A","其他":"#43BCCD"};
 
   const existingRows=existing.length===0
@@ -1644,7 +1676,7 @@ function renderVacationModal(){
               <select id="edit-vac-type-${i}" style="width:100%;padding:6px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit;outline:none">
                 <option value="特休" ${(v.vacType||"特休")==="特休"?"selected":""}>特休</option>
                 <option value="病假" ${v.vacType==="病假"?"selected":""}>病假</option>
-                <option value="其他" ${v.vacType==="其他"?"selected":""}>📋 其他</option>
+                <option value="其他" ${v.vacType==="其他"?"selected":""}>其他</option>
               </select>
             </div>
             <div>
@@ -1705,7 +1737,7 @@ function renderVacationModal(){
             <select id="vac-type" style="width:100%;padding:7px 9px;border-radius:7px;border:1.5px solid #E8E8F0;font-size:13px;font-family:inherit;outline:none">
               <option value="特休">特休</option>
               <option value="病假">病假</option>
-              <option value="其他">📋 其他</option>
+              <option value="其他">其他</option>
             </select>
           </div>
           <div>
@@ -1762,7 +1794,7 @@ function render(){
           <div class="logo"><span class="logo-title">Design Dispatch</span><span class="logo-sub">Mona Studio</span></div>
           <nav class="nav">
             <button class="nav-btn${S.view==="timeline"?" active":""}" onclick="setView('timeline')" id="nav-timeline">Timeline</button>
-            ${VIEWS.map(v=>`<button class="nav-btn${S.view===v.key?" active":""}" onclick="setView('${v.key}')">${v.label}${v.key==="review"&&reviewCount?` <span style="background:#4361EE;color:#fff;border-radius:10px;padding:1px 5px;font-size:9px">${reviewCount}</span>`:""}</button>`).join("")}
+            ${VIEWS.map(v=>`<button class="nav-btn${S.view===v.key?" active":""}" onclick="setView('${v.key}')">${v.label}</button>`).join("")}
           </nav>
           <div class="hdr-actions">
             <button class="btn btn-ghost btn-sm" onclick="setView('settings')" title="設定" style="padding:6px 10px">⚙️</button>
@@ -1825,7 +1857,7 @@ function render(){
       <div class="logo"><span class="logo-title">Design Dispatch</span><span class="logo-sub">Mona Studio</span></div>
       <nav class="nav">
         <button class="nav-btn${S.view==="timeline"?" active":""}" onclick="setView('timeline')" id="nav-timeline">Timeline</button>
-        ${VIEWS.map(v=>`<button class="nav-btn${S.view===v.key?" active":""}" onclick="setView('${v.key}')">${v.label}${v.key==="review"&&reviewCount?` <span style="background:#4361EE;color:#fff;border-radius:10px;padding:1px 5px;font-size:9px">${reviewCount}</span>`:""}</button>`).join("")}
+        ${VIEWS.map(v=>`<button class="nav-btn${S.view===v.key?" active":""}" onclick="setView('${v.key}')">${v.label}</button>`).join("")}
       </nav>
       <div class="hdr-actions">
         ${S.view==="list"?`<button class="btn btn-ghost btn-sm" onclick="exportCSV(filtered())">⬇ CSV</button>`:""}
@@ -2186,6 +2218,15 @@ function addFreeCellLine(rowId,date){
   if(!row) return;
   if(!row.cells[date]) row.cells[date]=[];
   row.cells[date].push({text:"",struck:false});
+  saveFreeRowDb(row);
+  render();
+}
+function deleteFreeLine(rowId,date,idx){
+  const row=S.freeRows.find(r=>r.id===rowId);
+  if(!row) return;
+  const lines=parseFreeCellLines(row.cells[date]);
+  lines.splice(idx,1);
+  row.cells[date]=lines.length?lines:[];
   saveFreeRowDb(row);
   render();
 }
