@@ -720,6 +720,7 @@ let S = {
   reviewCollapsedYears: new Set(["2026"]),
   excelWeekOffset: 0, // 0=current week, -1=prev, +1=next etc
   excelSpan: 1, // 1=一週(5天) 2=兩週(10天)
+  statsYear: null,
   statsTimeRange: "all", // "all" | "custom"
   statsStart: "", statsEnd: "",
   modal: null,
@@ -1157,7 +1158,7 @@ function renderExcel(cases){
 // ── STATS VIEW ─────────────────────────────────────────────────
 function renderStats(){
   const _d=new Date(),_m=_d.getMonth()+1;
-  const year=_m>=12?_d.getFullYear()+1:_d.getFullYear();
+  const year=S.statsYear||(_m>=12?_d.getFullYear()+1:_d.getFullYear());
   const todayStr=today();
   const types=S.settings.jobTypes;
   const designers=allDesigners(S.settings.designers);
@@ -1172,6 +1173,7 @@ function renderStats(){
     ? `${S.statsStart} ～ ${S.statsEnd}`
     : `${year} 年度 (${year-1}/12～${year}/11)`;
 
+  const fyYears=[...new Set(S.cases.map(c=>getFiscalYear(c.date)).filter(Boolean))].sort((a,b)=>a-b);
   const allCases=S.cases.filter(c=>c.date>=statsStart&&c.date<=statsEnd);
   const yearlyForStats=allCases.filter(c=>c.status!=="擱置");
 
@@ -1219,6 +1221,7 @@ function renderStats(){
 
   // Time range selector
   const rangeSelector=`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding:12px 14px;background:#F8F8FF;border-radius:10px;border:1.5px solid #E0E0F5">
+    ${fyYears.map(fy=>`<button onclick="S.statsYear=${fy};S.statsTimeRange='all';render()" style="padding:4px 10px;border:none;border-radius:20px;cursor:pointer;font-size:11px;${S.statsYear===fy?'background:#5B7FD6;color:#fff;':'background:#eee;color:#555;'}">${fy}</button>`).join("")}<button onclick="S.statsYear=null;S.statsTimeRange='all';render()" style="padding:4px 10px;border:none;border-radius:20px;cursor:pointer;font-size:11px;${!S.statsYear?'background:#5B7FD6;color:#fff;':'background:#eee;color:#555;'}">全年度</button>
     <span style="font-size:11px;font-weight:700;color:#888">統計範圍：</span>
     <button onclick="S.statsTimeRange='all';render()" style="padding:5px 14px;border:none;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;background:${!isCustom?"var(--accent)":"#F0F0F8"};color:${!isCustom?"#fff":"var(--text2)"}">全部（${year} 年度）</button>
     <button onclick="S.statsTimeRange='custom';render()" style="padding:5px 14px;border:none;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;background:${isCustom?"var(--accent)":"#F0F0F8"};color:${isCustom?"#fff":"var(--text2)"}">自訂區間</button>
@@ -1354,9 +1357,9 @@ function renderReview(){
     return true;
   });
 
-  const total=reviewedCases.length;
-  const goodCases=reviewedCases.filter(c=>c.review==="順利");
-  const badCases=reviewedCases.filter(c=>c.review==="有問題");
+  const fy=getFiscalYear(today());const fyCases=reviewedCases.filter(c=>getFiscalYear(c.date)===fy);const total=fyCases.length;
+  const goodCases=fyCases.filter(c=>c.review==="順利");
+  const badCases=fyCases.filter(c=>c.review==="有問題");
   const goodRate=total>0?Math.round(goodCases.length/total*100):0;
 
   const statsBar=total>0?`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:1.25rem">
@@ -1725,6 +1728,7 @@ function renderVacationModal(){
         <span style="font-weight:600;flex-shrink:0">${v.start}${v.end!==v.start?` ～ ${v.end}`:""}</span>
         ${v.note?`<span style="color:#aaa;font-size:11px;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v.note}</span>`:""}
         <span style="color:#ccc;font-size:11px;flex-shrink:0">✏️</span>
+        <button onclick="event.stopPropagation();deleteVacation('${v.designer}',${i})" style="margin-left:auto;background:none;border:none;cursor:pointer;color:#ddd;font-size:18px;padding:0 2px;line-height:1" onmouseover="this.style.color='#e57373'" onmouseout="this.style.color='#ddd'">×</button>
       </div>`;
     }).join("");
 
