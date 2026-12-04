@@ -1156,7 +1156,8 @@ function renderExcel(cases){
 
 // ── STATS VIEW ─────────────────────────────────────────────────
 function renderStats(){
-  const year=new Date().getFullYear();
+  const _d=new Date(),_m=_d.getMonth()+1;
+  const year=_m>=12?_d.getFullYear()+1:_d.getFullYear();
   const todayStr=today();
   const types=S.settings.jobTypes;
   const designers=allDesigners(S.settings.designers);
@@ -1164,12 +1165,12 @@ function renderStats(){
 
   // Time range logic
   const isCustom=S.statsTimeRange==="custom";
-  const statsStart=isCustom&&S.statsStart?S.statsStart:`${year}-01-01`;
-  const statsEnd=isCustom&&S.statsEnd?S.statsEnd:`${year}-12-31`;
+  const statsStart=isCustom&&S.statsStart?S.statsStart:`${year-1}-12-01`;
+  const statsEnd=isCustom&&S.statsEnd?S.statsEnd:`${year}-11-30`;
 
   const rangeLabel = isCustom&&S.statsStart&&S.statsEnd
     ? `${S.statsStart} ～ ${S.statsEnd}`
-    : `${year} 年全年`;
+    : `${year} 年度 (${year-1}/12～${year}/11)`;
 
   const allCases=S.cases.filter(c=>c.date>=statsStart&&c.date<=statsEnd);
   const yearlyForStats=allCases.filter(c=>c.status!=="擱置");
@@ -1219,7 +1220,7 @@ function renderStats(){
   // Time range selector
   const rangeSelector=`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding:12px 14px;background:#F8F8FF;border-radius:10px;border:1.5px solid #E0E0F5">
     <span style="font-size:11px;font-weight:700;color:#888">統計範圍：</span>
-    <button onclick="S.statsTimeRange='all';render()" style="padding:5px 14px;border:none;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;background:${!isCustom?"var(--accent)":"#F0F0F8"};color:${!isCustom?"#fff":"var(--text2)"}">全部（${year}年）</button>
+    <button onclick="S.statsTimeRange='all';render()" style="padding:5px 14px;border:none;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;background:${!isCustom?"var(--accent)":"#F0F0F8"};color:${!isCustom?"#fff":"var(--text2)"}">全部（${year} 年度）</button>
     <button onclick="S.statsTimeRange='custom';render()" style="padding:5px 14px;border:none;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;background:${isCustom?"var(--accent)":"#F0F0F8"};color:${isCustom?"#fff":"var(--text2)"}">自訂區間</button>
     ${isCustom?`
     <input type="date" value="${S.statsStart}" onchange="S.statsStart=this.value;render()" style="padding:4px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit"/>
@@ -1325,6 +1326,7 @@ function renderStats(){
 }
 
 // ── REVIEW VIEW ────────────────────────────────────────────────
+function getFiscalYear(d){if(!d)return null;const y=parseInt(d.slice(0,4)),m=parseInt(d.slice(5,7));return m>=12?y+1:y;}
 function renderReview(){
   const f=S.reviewFilter||{};
   const types=S.settings.jobTypes;
@@ -1363,8 +1365,8 @@ function renderReview(){
       <div style="font-size:22px;font-weight:700;color:var(--text)">${total}</div>
     </div>
     <div style="background:var(--surface2);border-radius:9px;padding:12px 14px">
-      <div style="font-size:11px;color:var(--text3);margin-bottom:3px">順利率</div>
-      <div style="font-size:22px;font-weight:700;color:#27AE60">${goodRate}%</div>
+      <div style="font-size:11px;color:var(--text3);margin-bottom:3px">順利</div>
+      <div style="font-size:22px;font-weight:700;color:#27AE60">${goodCases.length}筆</div>
     </div>
     <div style="background:var(--surface2);border-radius:9px;padding:12px 14px">
       <div style="font-size:11px;color:var(--text3);margin-bottom:3px">需追蹤</div>
@@ -1409,7 +1411,7 @@ function renderReview(){
   }
 
   const currentYear = new Date().getFullYear();
-  const yearSet = new Set(reviewedCases.map(c=>(c.date||"").slice(0,4)).filter(Boolean));
+  const yearSet = new Set(reviewedCases.map(c=>String(getFiscalYear(c.date)||"")).filter(Boolean));
   const years = [...yearSet].sort((a,b)=>b.localeCompare(a));
 
   function renderSection(label,cases,dotColor){
@@ -1421,7 +1423,7 @@ function renderReview(){
   }
 
   function renderYearBlock(year){
-    const yCases = reviewedCases.filter(c=>(c.date||"").startsWith(year));
+    const yCases = reviewedCases.filter(c=>getFiscalYear(c.date)===parseInt(year));
     if(!yCases.length) return "";
     const yGood = yCases.filter(c=>c.review==="順利");
     const yBad  = yCases.filter(c=>c.review==="有問題");
@@ -1777,7 +1779,6 @@ function renderVacationModal(){
 const VIEWS=[
   {key:"excel",label:"Board"},
   {key:"review",label:"Review"},
-  {key:"list",label:"List"},
   {key:"stats",label:"Stats"},
 ];
 
