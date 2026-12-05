@@ -705,6 +705,7 @@ document.getElementById("excel-export-overlay")?.remove();
 // Normalize old single-string fields to arrays
 function toArr(v){ if(!v) return []; if(Array.isArray(v)) return v; return [v]; }
 function arrLabel(arr){ return toArr(arr).join(", ")||"—"; }
+function getFiscalYear(dateStr){ return dateStr?parseInt(dateStr.slice(0,4)):null; }
 
 // ── STATE ──────────────────────────────────────────────────────
 let S = {
@@ -717,7 +718,7 @@ filter: {market:"",designer:"",jobType:"",status:"",sales:""},
 reviewFilter: {market:"",designer:"",jobType:""},
 expandedReview: null,
 expandedCells: new Set(),
-reviewCollapsedYears: new Set(["2026"]),
+reviewCollapsedYears: new Set(["2025"]),
 excelWeekOffset: 0, // 0=current week, -1=prev, +1=next etc
 excelSpan: 1, // 1=一週(5天) 2=兩週(10天)
 statsTimeRange: "all", // "all" | "custom"
@@ -1155,7 +1156,7 @@ ${dateHeaders}
 
 // ── STATS VIEW ─────────────────────────────────────────────────
 function renderStats(){
-const year=new Date().getFullYear();
+const year=(()=>{const n=new Date();return n.getMonth()>=9?n.getFullYear()+1:n.getFullYear();})();
 const todayStr=today();
 const types=S.settings.jobTypes;
 const designers=allDesigners(S.settings.designers);
@@ -1247,9 +1248,9 @@ countableTypes.forEach(t=>{ const nt=normalizeType(t); if(byDT[d][nt]!==undefine
 });
 });
 
-const dCols=DESIGNER_GROUP_ORDER.filter(g=>S.settings.designers[g]?.length).map(group=>{
+const dCols=`<div class="bar-chart">${DESIGNER_GROUP_ORDER.filter(g=>S.settings.designers[g]?.length).flatMap(group=>{
 const list=S.settings.designers[group];
-const cols=list.map(d=>{
+return list.map(d=>{
 const total=byD[d]||0;
 const barH=Math.max(3,total/maxD*55);
 const segments=types
@@ -1261,15 +1262,11 @@ return `<div title="${t}:${byDT[d][t]}" style="width:100%;height:${segH}px;backg
 }).join("");
 return `<div class="bar-col">
 <span class="bar-val">${total||""}</span>
-<div style="height:${barH}px;width:14px;border-radius:4px;overflow:hidden;display:flex;flex-direction:column-reverse">${segments||`<div style="width:100%;height:100%;background:#F0F0F0"></div>`}</div>
-<span class="bar-lbl" style="font-size:9px;width:36px;overflow:hidden;text-overflow:ellipsis">${d}</span>
+<div style="height:${barH}px;width:100%;border-radius:3px;overflow:hidden;display:flex;flex-direction:column-reverse">${segments||`<div style="width:100%;height:100%;background:#F0F0F0"></div>`}</div>
+<span class="bar-lbl" style="font-size:9px">${d}</span>
 </div>`;
-}).join("");
-return `<div style="margin-bottom:12px">
-<div class="designer-group-lbl">${group}</div>
-<div class="bar-chart">${cols}</div>
-</div>`;
-}).join("");
+});
+}).join("")}</div>`;
 
 const sortedTypes=Object.entries(byT).filter(([,v])=>v>0).sort((a,b)=>{
 const ai=DEFAULT_JOB_TYPES.indexOf(a[0]); const bi=DEFAULT_JOB_TYPES.indexOf(b[0]);
@@ -1302,8 +1299,8 @@ return `<div title="${t}: ${totals[i]%1===0?totals[i]:totals[i].toFixed(1)}天" 
 const totalStr=total%1===0?total:total.toFixed(1);
 return `<div class="bar-col">
 <span class="bar-val">${totalStr}</span>
-<div style="height:${barH}px;width:14px;border-radius:4px;overflow:hidden;display:flex;flex-direction:column-reverse">${segments}</div>
-<span class="bar-lbl" style="font-size:9px;width:36px;overflow:hidden;text-overflow:ellipsis">${d}</span>
+<div style="height:${barH}px;width:100%;border-radius:3px;overflow:hidden;display:flex;flex-direction:column-reverse">${segments}</div>
+<span class="bar-lbl" style="font-size:9px">${d}</span>
 </div>`;
 }).filter(Boolean).join("");
 
@@ -1860,7 +1857,7 @@ function render(){
       </nav>
       <div class="hdr-actions">
         ${S.view==="list"?`<button class="btn btn-ghost btn-sm" onclick="exportCSV(filtered())">⬇ CSV</button>`:""}
-        ${S.view==="excel"?`<button class="btn btn-ghost btn-sm" onclick="openExcelExportModal()">⬇ Excel</button>`:""}
+        ${(S.view==="excel"||S.view==="stats")?`<button class="btn btn-ghost btn-sm" onclick="openExcelExportModal()">⬇ Excel</button>`:""}
         <button class="btn btn-ghost btn-sm" onclick="setView('settings')" title="設定" style="padding:6px 10px">⚙️</button>
         <button class="btn btn-primary btn-sm" onclick="openNew()">+ New Case</button>
       </div>
