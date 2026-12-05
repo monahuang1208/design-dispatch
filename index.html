@@ -1354,4 +1354,930 @@ return true;
 
 const total=reviewedCases.length;
 const goodCases=reviewedCases.filter(c=>c.review==="順利");
-[cut off here: this tool result is too long to check for sensitive data, so what follows is left out. Read a smaller part.]
+  const badCases=reviewedCases.filter(c=>c.review==="有問題");
+  const goodRate=total>0?Math.round(goodCases.length/total*100):0;
+
+  const statsBar=total>0?`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:1.25rem">
+    <div style="background:var(--surface2);border-radius:9px;padding:12px 14px">
+      <div style="font-size:11px;color:var(--text3);margin-bottom:3px">已回顧</div>
+      <div style="font-size:22px;font-weight:700;color:var(--text)">${total}</div>
+    </div>
+    <div style="background:var(--surface2);border-radius:9px;padding:12px 14px">
+      <div style="font-size:11px;color:var(--text3);margin-bottom:3px">順利</div>
+      <div style="font-size:22px;font-weight:700;color:#27AE60">${goodCases.length}筆</div>
+    </div>
+    <div style="background:var(--surface2);border-radius:9px;padding:12px 14px">
+      <div style="font-size:11px;color:var(--text3);margin-bottom:3px">需追蹤</div>
+      <div style="font-size:22px;font-weight:700;color:#C0392B">${badCases.length}</div>
+    </div>
+  </div>`:"";
+
+  function renderRow(c){
+    const isExp=S.expandedReview===c.id;
+    const scope=c.reviewScope||"";
+    const note=c.reviewNote||"";
+    const notePreview=note?note.slice(0,80)+(note.length>80?"…":""):"";
+    const dotColor=c.review==="順利"?"#27AE60":"#C0392B";
+    const scopeBadge=scope?`<span style="font-size:10px;font-weight:500;padding:2px 7px;border-radius:4px;background:${scope==="整體流程"?"#FFF0E0":"#FEE8E8"};color:${scope==="整體流程"?"#994D00":"#8B0000"}">${scope}</span>`:"";
+    const title=c.notionProject||c.note||(toArr(c.jobTypes).join("/")+` · ${c.market}`);
+    const expanded=isExp?`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)" onclick="event.stopPropagation()">
+      <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:6px">問題範疇</div>
+      <div style="display:flex;gap:6px;margin-bottom:12px">
+        ${["整體流程","個案事件"].map(s=>{
+          const act=scope===s;
+          return `<div onclick="saveReviewScope('${c.id}','${act?'':s}')" style="flex:1;text-align:center;padding:6px;border-radius:7px;border:1.5px solid ${act?(s==="整體流程"?"#994D00":"#8B0000"):"#ddd"};background:${act?(s==="整體流程"?"#FFF0E0":"#FEE8E8"):"#F5F5F5"};color:${act?(s==="整體流程"?"#994D00":"#8B0000"):"#999"};font-size:11px;font-weight:700;cursor:pointer">${s}</div>`;
+        }).join("")}
+      </div>
+      <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:4px">反思記錄</div>
+      <textarea id="rnote-${c.id}" onblur="saveReviewNote('${c.id}',this.value)" style="width:100%;padding:8px;border:1.5px solid var(--border);border-radius:8px;font-size:12px;font-family:inherit;resize:vertical;min-height:72px;box-sizing:border-box;background:var(--surface);color:var(--text)">${note}</textarea>
+    </div>`:"";
+    return `<div style="border-bottom:0.5px solid var(--border);padding:10px 0;cursor:pointer" onclick="toggleExpandReview('${c.id}')">
+      <div style="display:flex;align-items:flex-start;gap:10px">
+        <div style="width:8px;height:8px;border-radius:50%;background:${dotColor};flex-shrink:0;margin-top:5px"></div>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:3px">
+            <span style="font-size:14px;font-weight:500;color:var(--text)">${title}</span>
+            ${scopeBadge}
+          </div>
+          <div style="font-size:12px;color:var(--text3)">${c.market}${c.sales?" · "+c.sales:""} · ${arrLabel(c.designers)} · ${c.date}</div>
+          ${notePreview&&!isExp?`<div style="font-size:12px;color:var(--text2);margin-top:3px;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${notePreview}</div>`:""}
+          ${expanded}
+        </div>
+        <span style="font-size:10px;color:var(--text3);flex-shrink:0;margin-top:4px">${isExp?"▲":"▼"}</span>
+      </div>
+    </div>`;
+  }
+
+  const currentYear = new Date().getFullYear();
+  const yearSet = new Set(reviewedCases.map(c=>String(getFiscalYear(c.date)||"")).filter(Boolean));
+  const years = [...yearSet].sort((a,b)=>b.localeCompare(a));
+
+  function renderSection(label,cases,dotColor){
+    if(!cases.length) return "";
+    return `<div style="margin-bottom:1rem">
+      <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;padding:.5rem 0;border-bottom:1px solid var(--border);margin-bottom:4px">${label} · ${cases.length}</div>
+      ${cases.map(renderRow).join("")}
+    </div>`;
+  }
+
+  function renderYearBlock(year){
+    const yCases = reviewedCases.filter(c=>getFiscalYear(c.date)===parseInt(year));
+    if(!yCases.length) return "";
+    const yGood = yCases.filter(c=>c.review==="順利");
+    const yBad  = yCases.filter(c=>c.review==="有問題");
+    const isCollapsed = S.reviewCollapsedYears.has(year);
+    const isOld = parseInt(year) < currentYear;
+    const headerBg = isOld ? "#F5F5FA" : "#EEEEFF";
+    const headerColor = isOld ? "var(--text3)" : "var(--accent)";
+    return `<div style="margin-bottom:1.25rem;border:1.5px solid var(--border);border-radius:10px;overflow:hidden">
+      <div onclick="toggleReviewYear('${year}')" style="display:flex;align-items:center;gap:8px;padding:10px 14px;background:${headerBg};cursor:pointer;user-select:none">
+        <span style="font-size:13px;font-weight:800;color:${headerColor}">${year} 年度</span>
+        <span style="font-size:11px;color:var(--text3);margin-left:2px">· ${yCases.length} 筆 · 順利 ${yGood.length} · 有問題 ${yBad.length}</span>
+        <span style="margin-left:auto;font-size:11px;color:var(--text3)">${isCollapsed?"▶ 展開":"▼ 收起"}</span>
+      </div>
+      ${isCollapsed?"":
+        `<div style="padding:12px 14px">
+          ${renderSection("順利",yGood,"#27AE60")}
+          ${renderSection("有問題",yBad,"#C0392B")}
+        </div>`
+      }
+    </div>`;
+  }
+
+  if(total===0&&!f.market&&!f.designer&&!f.jobType)
+    return `<div>${filterBar}<div class="empty" style="padding:60px">尚無回顧記錄 — 在編輯案件中標記「回顧」後會顯示在此</div></div>`;
+
+  return `<div>${filterBar}${statsBar}${years.map(renderYearBlock).join("")}</div>`;
+}
+function toggleReviewYear(year){
+  if(S.reviewCollapsedYears.has(year)) S.reviewCollapsedYears.delete(year);
+  else S.reviewCollapsedYears.add(year);
+  render();
+}
+function toggleExpandReview(id){
+  S.expandedReview=S.expandedReview===id?null:id;
+  render();
+}
+async function saveReviewScope(id,scope){
+  const idx=S.cases.findIndex(c=>c.id===id);
+  if(idx>=0) S.cases[idx].reviewScope=scope;
+  await db.from("cases").update({review_scope:scope||null}).eq("id",id);
+  render();
+}
+async function saveReviewNote(id,note){
+  const idx=S.cases.findIndex(c=>c.id===id);
+  if(idx>=0) S.cases[idx].reviewNote=note;
+  await db.from("cases").update({review_note:note||null}).eq("id",id);
+}
+
+// ── SETTINGS VIEW ──────────────────────────────────────────────
+function renderSettings(){
+  const s=S.settings;
+  function tagList(items,removeAction){
+    return items.map((item,i)=>`<span class="tag-item">${item}<button class="tag-del" onclick="${removeAction}(${i})">×</button></span>`).join("");
+  }
+  function designerSection(group,list,idx){
+    return `<div style="margin-bottom:14px">
+      <div style="font-size:11px;font-weight:700;color:#888;margin-bottom:7px;text-transform:uppercase">${group}</div>
+      <div class="tag-list">${list.map((d,i)=>`<span class="tag-item">${d}<button class="tag-del" onclick="removeDesigner('${group}',${i})">×</button></span>`).join("")}</div>
+      <div class="add-tag-row">
+        <input class="add-tag-input" id="new-designer-${group}" placeholder="新增設計師姓名"/>
+        <button class="btn btn-primary btn-sm" onclick="addDesigner('${group}')">新增</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="settings">
+    <div class="setting-card">
+      <div class="setting-title">🌍 市場</div>
+      <div class="tag-list">${tagList(s.markets,"removeMarket")}</div>
+      <div class="add-tag-row">
+        <input class="add-tag-input" id="new-market" placeholder="新增市場代號"/>
+        <button class="btn btn-primary btn-sm" onclick="addMarket()">新增</button>
+      </div>
+    </div>
+    <div class="setting-card">
+      <div class="setting-title">📋 案件種類</div>
+      <div class="tag-list">${tagList(s.jobTypes,"removeJobType")}</div>
+      <div class="add-tag-row">
+        <input class="add-tag-input" id="new-jobtype" placeholder="新增案件種類"/>
+        <button class="btn btn-primary btn-sm" onclick="addJobType()">新增</button>
+      </div>
+    </div>
+    <div class="setting-card">
+      <div class="setting-title">👤 設計師</div>
+      ${[...DESIGNER_GROUP_ORDER.filter(g=>s.designers[g]!==undefined),...Object.keys(s.designers).filter(g=>!DESIGNER_GROUP_ORDER.includes(g))].map(g=>designerSection(g,s.designers[g]||[])).join("")}
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+        <div style="font-size:11px;font-weight:700;color:#888;margin-bottom:7px">新增群組</div>
+        <div class="add-tag-row">
+          <input class="add-tag-input" id="new-designer-group" placeholder="群組名稱（如：3D）"/>
+          <button class="btn btn-primary btn-sm" onclick="addDesignerGroup()">新增群組</button>
+        </div>
+      </div>
+    </div>
+    <div class="setting-card">
+      <div class="setting-title">💼 業務名單</div>
+      <div class="tag-list">${s.sales.map((item,i)=>`<span class="tag-item"><span contenteditable="true" onblur="renameSales(${i},this.innerText.trim())" style="outline:none;min-width:20px;cursor:text">${item}</span><button class="tag-del" onclick="removeSales(${i})">×</button></span>`).join("")}</div>
+      <div class="add-tag-row">
+        <input class="add-tag-input" id="new-sales" placeholder="新增業務姓名"/>
+        <button class="btn btn-primary btn-sm" onclick="addSales()">新增</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ── MODAL ──────────────────────────────────────────────────────
+function renderModal(){
+  if(!S.modal) return "";
+  const isNew=S.modal==="new"||S.modal._preset;
+  const c=isNew
+    ? { id:"",date:today(),deadline:"",market:S.settings.markets[0]||"TW",jobTypes:S.modal._preset?.jobTypes||[S.settings.jobTypes[0]||"V1"],designers:(S.modal._preset?.designers||[S.modal._preset?.designer||allDesigners(S.settings.designers)[0]||""].filter(Boolean)),sales:"",status:"進行中",note:"",emailLink:"", ...(S.modal._preset||{}), deadline: S.modal._preset?.deadline||"" }
+    : {...S.modal, designers:toArr(S.modal.designers||S.modal.designer), jobTypes:toArr(S.modal.jobTypes||S.modal.jobType)};
+
+  const types=S.settings.jobTypes;
+  const markets=S.settings.markets;
+  const sales=S.settings.sales;
+
+  // Build multi-select HTML for designers (grouped)
+  function msDesigners(){
+    const sel=c.designers||[];
+    const opts=Object.entries(S.settings.designers).map(([group,list])=>
+      list.length?`<div class="ms-optgroup-label">${group}</div>${list.map(d=>`
+        <label class="ms-item${sel.includes(d)?" checked":""}">
+          <input type="checkbox" value="${d}" ${sel.includes(d)?"checked":""} onchange="toggleModalDesigner('${d}',this.checked)"/>
+          ${d}
+        </label>`).join("")}`:""
+    ).join("");
+    const label=sel.length?sel.join(", "):"選擇設計師…";
+    return `<div class="ms-wrap" id="ms-designer-wrap">
+      <button type="button" class="ms-trigger" id="ms-designer-btn" onclick="toggleMsDropdown('ms-designer')">
+        <span class="ms-trigger-text">${label}</span><span class="ms-trigger-arrow">▾</span>
+      </button>
+      <div class="ms-dropdown" id="ms-designer-dd" style="display:none">${opts}</div>
+    </div>
+    <div class="ms-chips" id="ms-designer-chips">${sel.map(d=>`<span class="ms-chip">${d}<button class="ms-chip-x" onclick="toggleModalDesigner('${d}',false)">×</button></span>`).join("")}</div>`;
+  }
+
+  // Build multi-select HTML for jobTypes
+  function msJobTypes(){
+    const sel=c.jobTypes||[];
+    const opts=types.map(j=>`
+      <label class="ms-item${sel.includes(j)?" checked":""}">
+        <input type="checkbox" value="${j}" ${sel.includes(j)?"checked":""} onchange="toggleModalJobType('${j}',this.checked)"/>
+        ${j}
+      </label>`).join("");
+    const label=sel.length?sel.join(", "):"選擇案件種類…";
+    return `<div class="ms-wrap" id="ms-jobtype-wrap">
+      <button type="button" class="ms-trigger" id="ms-jobtype-btn" onclick="toggleMsDropdown('ms-jobtype')">
+        <span class="ms-trigger-text">${label}</span><span class="ms-trigger-arrow">▾</span>
+      </button>
+      <div class="ms-dropdown" id="ms-jobtype-dd" style="display:none">${opts}</div>
+    </div>
+    <div class="ms-chips" id="ms-jobtype-chips">${sel.map(j=>`<span class="ms-chip" style="background:${typeColor(j,types)}22;color:${typeColor(j,types)}">${j}<button class="ms-chip-x" onclick="toggleModalJobType('${j}',false)">×</button></span>`).join("")}</div>`;
+  }
+
+  const vacationWarn = isNew && c.designers && c.designers.some(d=>isDesignerOnVacation(d,c.deadline||c.date))
+    ? `<div style="background:#FFF3E0;border:1.5px solid #FFB74D;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12px;color:#E65100">⚠️ 部分設計師在此期間已設定休假，請確認是否仍要派案</div>`
+    : "";
+
+  return `<div class="overlay" onclick="if(event.target===this)closeModal()">
+    <div class="modal" onclick="closeMsDropdownsOnOutside(event)">
+      <h3>${isNew?"+ New Case":"✏️ Edit Case"}</h3>
+      <div id="vac-warn">${vacationWarn}</div>
+      <div class="form-row single">
+        <div class="fg-modal">
+          <label>📎 Notion Project <span style="font-weight:400;color:#aaa">(optional — same name groups into one project)</span></label>
+          <input type="text" id="f-notion-project" list="notion-project-list"
+            placeholder="例：SBJ Holiday 2027 I&amp;II"
+            value="${c.notionProject||""}"
+            onchange="onNotionProjectChange(this.value)"
+            style="width:100%"/>
+          <datalist id="notion-project-list">
+            ${[...new Set(S.cases.map(x=>x.notionProject).filter(Boolean))].map(p=>`<option value="${p}"/>`).join("")}
+          </datalist>
+          ${c.notionPageId?`<div style="margin-top:4px;font-size:10px;color:#27AE60">✅ 已連結 Notion 頁面</div>`:`<div style="margin-top:4px;font-size:10px;color:#aaa">填寫後，下次同步時自動建立或更新 Notion 專案</div>`}
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="fg-modal">
+          <label>Dispatch Date</label>
+          <input type="date" id="f-date" value="${c.date}" style="margin-bottom:5px"/>
+          <div style="display:flex;gap:5px">
+            <button type="button" onclick="setDispatchDate(0)" style="padding:3px 10px;font-size:11px;font-weight:600;border:1.5px solid #4361EE;border-radius:6px;background:#EEF1FD;color:#4361EE;cursor:pointer;font-family:inherit">今天</button>
+            <button type="button" onclick="setDispatchDate(-1)" style="padding:3px 10px;font-size:11px;font-weight:600;border:1.5px solid #ddd;border-radius:6px;background:#F5F5F5;color:#888;cursor:pointer;font-family:inherit">昨天</button>
+          </div>
+        </div>
+        <div class="fg-modal"><label>Deadline</label><input type="date" id="f-deadline" value="${c.deadline||""}"/></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px">
+        <div class="fg-modal"><label>Market</label><select id="f-market" onchange="onMarketChange(this.value)">${markets.map(m=>`<option${m===c.market?" selected":""}>${m}</option>`).join("")}</select></div>
+        <div class="fg-modal"><label>Type</label>${msJobTypes()}</div>
+        <div class="fg-modal"><label>Account</label>
+          <select id="f-sales-select">${["",  ...sales].map(s=>`<option${s===c.sales?" selected":""}>${s}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div class="form-row single">
+        <div class="fg-modal"><label>Designer</label>${msDesigners()}</div>
+      </div>
+      <div class="form-row">
+        <div class="fg-modal"><label>Status</label><select id="f-status">${STATUSES.map(s=>`<option${s===c.status?" selected":""}>${s}</option>`).join("")}</select></div>
+        <div class="fg-modal">
+          <label>Deadline Time <span style="font-weight:400;color:#aaa">(optional)</span></label>
+          <input type="text" id="f-deadline-time" placeholder="或自訂，e.g. 14:00" value="${c.deadlineTime||""}" style="margin-bottom:5px"/>
+          <div style="display:flex;flex-wrap:wrap;gap:5px">
+            ${["上午","noon","17:00","EOD","18:00"].map(t=>`<button type="button" onclick="selectDeadlineTime('${t}')" style="padding:3px 9px;font-size:11px;font-weight:600;border:1.5px solid ${(c.deadlineTime||""===t)?"#4361EE":"#ddd"};border-radius:6px;background:${(c.deadlineTime||""===t)?"#EEF1FD":"#F5F5F5"};color:${(c.deadlineTime||""===t)?"#4361EE":"#888"};cursor:pointer;font-family:inherit">${t}</button>`).join("")}
+          </div>
+        </div>
+      </div>
+      <div class="form-row single">
+        <div class="fg-modal"><label>Review <span style="font-weight:400;color:#aaa">(optional)</span></label>
+          <div style="display:flex;gap:6px;margin-top:4px">
+            ${[{val:"順利",bg:"#EAFAF1",border:"#27AE60",text:"#27AE60"},{val:"有問題",bg:"#FFF0EE",border:"#E74C3C",text:"#E74C3C"},{val:"",bg:"#F5F5F5",border:"#DDD",text:"#999"}].map(r=>`
+            <label style="cursor:pointer;flex:1">
+              <input type="radio" name="f-review" value="${r.val}" ${(c.review||"")===(r.val)?"checked":""} style="display:none" onchange=""/>
+              <div onclick="selectReview('${r.val}')" style="padding:7px 4px;width:100%;text-align:center;border-radius:7px;border:1.5px solid ${(c.review||"")===(r.val)?r.border:"transparent"};background:${r.bg};font-size:11px;font-weight:700;color:${r.text};cursor:pointer;transition:all .15s">${r.val||"無"}</div>
+            </label>`).join("")}
+          </div>
+        </div>
+      </div>
+      <div class="form-row single">
+        <div class="fg-modal"><label>Notes</label><textarea id="f-note" placeholder="Project brief, references...">${c.note||""}</textarea></div>
+      </div>
+      <div class="modal-btns">
+        ${!isNew?`<button class="btn-danger" style="margin-right:auto;padding:9px 16px;border-radius:8px;font-size:13px;font-weight:700;background:#FFF0EE;color:var(--red);border:1.5px solid #FFCDD2" onclick="deleteCaseFromModal('${c.id}')">🗑 Delete</button>`:""}
+        <button class="btn-cancel" onclick="closeModal()">Cancel</button>
+        <button class="btn-save" onclick="saveCase('${c.id}')">${isNew?"Add Case":"Save"}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ── VACATION MODAL ─────────────────────────────────────────────
+function renderVacationModal(){
+  if(!S.vacationModal) return "";
+  const {designer}=S.vacationModal;
+  const existing=S.vacations.filter(v=>v.designer===designer).sort((a,b)=>a.start.localeCompare(b.start));
+  const VAC_COLORS={"特休":"#4361EE","病假":"#F9844A","其他":"#43BCCD"};
+
+  const existingRows=existing.length===0
+    ? `<div style="color:#bbb;font-size:12px;text-align:center;padding:8px">尚無休假記錄</div>`
+    : existing.map((v,i)=>{
+      const col=VAC_COLORS[v.vacType||"特休"]||"#888";
+      const isEditing=S.editingVacIdx===i;
+
+      if(isEditing){
+        // Inline edit form
+        const hoursVal=v.hours?String(v.hours):"";
+        const isCustomHours=hoursVal&&hoursVal!=="4"&&hoursVal!=="2";
+        return `<div style="background:#F0F4FF;border:1.5px solid var(--accent);border-radius:9px;padding:12px;margin-bottom:8px">
+          <div style="font-size:11px;font-weight:700;color:var(--accent);margin-bottom:10px">✏️ 編輯休假</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+            <div>
+              <label style="font-size:10px;font-weight:700;color:#888;display:block;margin-bottom:3px">假別</label>
+              <select id="edit-vac-type-${i}" style="width:100%;padding:6px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit;outline:none">
+                <option value="特休" ${(v.vacType||"特休")==="特休"?"selected":""}>特休</option>
+                <option value="病假" ${v.vacType==="病假"?"selected":""}>病假</option>
+                <option value="其他" ${v.vacType==="其他"?"selected":""}>其他</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:10px;font-weight:700;color:#888;display:block;margin-bottom:3px">時數</label>
+              <select id="edit-vac-hours-sel-${i}" onchange="toggleEditVacHours(${i})" style="width:100%;padding:6px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit;outline:none">
+                <option value="" ${!hoursVal?"selected":""}>整天</option>
+                <option value="4" ${hoursVal==="4"?"selected":""}>半天（4h）</option>
+                <option value="2" ${hoursVal==="2"?"selected":""}>2 小時</option>
+                <option value="custom" ${isCustomHours?"selected":""}>自訂小時數</option>
+              </select>
+              <input type="number" id="edit-vac-hours-custom-${i}" min="0.5" max="8" step="0.5"
+                placeholder="小時數" value="${isCustomHours?hoursVal:""}"
+                style="display:${isCustomHours?"block":"none"};width:100%;margin-top:4px;padding:6px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit;outline:none"/>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+            <div>
+              <label style="font-size:10px;font-weight:700;color:#888;display:block;margin-bottom:3px">開始日期</label>
+              <input type="date" id="edit-vac-start-${i}" value="${v.start}" style="width:100%;padding:6px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit;outline:none"/>
+            </div>
+            <div>
+              <label style="font-size:10px;font-weight:700;color:#888;display:block;margin-bottom:3px">結束日期</label>
+              <input type="date" id="edit-vac-end-${i}" value="${v.end}" style="width:100%;padding:6px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit;outline:none"/>
+            </div>
+          </div>
+          <div style="margin-bottom:10px">
+            <label style="font-size:10px;font-weight:700;color:#888;display:block;margin-bottom:3px">備註</label>
+            <input type="text" id="edit-vac-note-${i}" value="${v.note||""}" placeholder="選填" style="width:100%;padding:6px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit;outline:none"/>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button onclick="saveEditVacation('${designer}',${i})"
+              style="flex:1;background:var(--accent);color:#fff;border:n              style="flex:1;background:var(--accent);color:#fff;border:none;border-radius:7px;padding:7px;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit">儲存</button>
+            <button onclick="S.editingVacIdx=null;render()"
+              style="background:#F0F0F0;color:#666;border:none;border-radius:7px;padding:7px 14px;font-size:12px;cursor:pointer;font-family:inherit">取消</button>
+            <button onclick="deleteVacation('${designer}',${i})"
+              style="background:#FFF0EE;color:#E74C3C;border:none;border-radius:7px;padding:7px 10px;font-size:12px;cursor:pointer;font-family:inherit">刪除</button>
+          </div>
+        </div>`;
+      }
+      return `<div onclick="S.editingVacIdx=${i};render()"
+        style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:#FFF8E1;border-radius:7px;margin-bottom:6px;font-size:12px;cursor:pointer;transition:background .15s"
+        onmouseover="this.style.background='#FFF0CC'" onmouseout="this.style.background='#FFF8E1'">
+        <span style="background:${col};color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700;flex-shrink:0">${v.vacType||"特休"}</span>
+        <span style="font-weight:600;flex-shrink:0">${v.start}${v.end!==v.start?` ～ ${v.end}`:""}</span>
+        ${v.note?`<span style="color:#aaa;font-size:11px;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v.note}</span>`:""}
+        <span style="color:#ccc;font-size:11px;flex-shrink:0">✏️</span>
+      </div>`;
+    }).join("");
+
+  return `<div class="overlay" onclick="if(event.target===this)closeVacationModal()">
+    <div class="modal" style="max-width:400px">
+      <h3>🏖 ${designer} 的休假設定</h3>
+      <div style="margin-bottom:14px">${existingRows}</div>
+      <div style="background:#F8F8FF;border-radius:10px;padding:14px;border:1.5px solid #E0E0F5">
+        <div style="font-size:11px;font-weight:700;color:#888;margin-bottom:10px">新增休假</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+          <div><label style="font-size:11px;font-weight:700;color:#888;display:block;margin-bottom:4px">假別</label>
+            <select id="vac-type" style="width:100%;padding:7px 9px;border-radius:7px;border:1.5px solid #E8E8F0;font-size:13px;font-family:inherit;outline:none">
+              <option value="特休">特休</option>
+              <option value="病假">病假</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#888;display:block;margin-bottom:4px">時數</label>
+            <select id="vac-hours-sel" onchange="toggleNewVacHours()" style="width:100%;padding:7px 9px;border-radius:7px;border:1.5px solid #E8E8F0;font-size:13px;font-family:inherit;outline:none">
+              <option value="">整天</option>
+              <option value="4">半天（4h）</option>
+              <option value="2">2 小時</option>
+              <option value="custom">自訂小時數</option>
+            </select>
+            <input type="number" id="vac-hours-custom" min="0.5" max="8" step="0.5"
+              placeholder="小時數" style="display:none;width:100%;margin-top:4px;padding:7px 9px;border-radius:7px;border:1.5px solid #E8E8F0;font-size:13px;font-family:inherit;outline:none"/>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+          <div><label style="font-size:11px;font-weight:700;color:#888;display:block;margin-bottom:4px">開始日期</label>
+            <input type="date" id="vac-start" style="width:100%;padding:7px 9px;border-radius:7px;border:1.5px solid #E8E8F0;font-size:13px;font-family:inherit;outline:none"/>
+          </div>
+          <div><label style="font-size:11px;font-weight:700;color:#888;display:block;margin-bottom:4px">結束日期</label>
+            <input type="date" id="vac-end" style="width:100%;padding:7px 9px;border-radius:7px;border:1.5px solid #E8E8F0;font-size:13px;font-family:inherit;outline:none"/>
+          </div>
+        </div>
+        <div style="margin-bottom:10px">
+          <label style="font-size:11px;font-weight:700;color:#888;display:block;margin-bottom:4px">備註（選填）</label>
+          <input type="text" id="vac-note" placeholder="如：請假原因、就醫等" style="width:100%;padding:7px 9px;border-radius:7px;border:1.5px solid #E8E8F0;font-size:13px;font-family:inherit;outline:none"/>
+        </div>
+        <button onclick="addVacation('${designer}')" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:9px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">確認新增</button>
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:14px">
+        <button class="btn-cancel" onclick="closeVacationModal()">關閉</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ── RENDER ─────────────────────────────────────────────────────
+const VIEWS=[
+  {key:"excel",label:"Board"},
+  {key:"review",label:"Review"},
+  {key:"stats",label:"Stats"},
+];
+
+function render(){
+  const main=document.getElementById("app");
+  if(!main) return;
+
+  // Timeline tab
+  if(S.view==="timeline"){
+    const reviewCount=S.cases.filter(c=>c.review).length;
+    main.innerHTML=`
+      <div style="display:flex;flex-direction:column;height:100vh;overflow:hidden">
+        <div class="header">
+          <div class="logo"><span class="logo-title">Design Dispatch</span><span class="logo-sub">Mona Studio</span></div>
+          <nav class="nav">
+            <button class="nav-btn${S.view==="timeline"?" active":""}" onclick="setView('timeline')" id="nav-timeline">Timeline</button>
+            ${VIEWS.map(v=>`<button class="nav-btn${S.view===v.key?" active":""}" onclick="setView('${v.key}')">${v.label}</button>`).join("")}
+          </nav>
+          <div class="hdr-actions">
+            <button class="btn btn-ghost btn-sm" onclick="setView('settings')" title="設定" style="padding:6px 10px">⚙️</button>
+            <button class="btn btn-ghost btn-sm" onclick="openNew()">+ New Case</button>
+          </div>
+        </div>
+        <div style="flex:1;overflow:hidden">
+          <iframe id="timeline-iframe" src="/timeline.html" style="width:100%;height:100%;border:none" allow="fullscreen"></iframe>
+        </div>
+      </div>
+      ${renderModal()}
+      ${renderVacationModal()}`;
+    return;
+  }
+
+  const cases=filtered();
+  const reviewCount=S.cases.filter(c=>c.review).length;
+
+  let content="";
+  if(S.view==="list") content=renderList(cases);
+  else if(S.view==="excel") content=renderExcel(cases);
+  else if(S.view==="stats") content=renderStats();
+  else if(S.view==="review") content=renderReview();
+  else if(S.view==="settings") content=renderSettings();
+
+  const showFilter=S.view==="list";
+  const f=S.filter;
+  const markets=S.settings.markets;
+  const types=S.settings.jobTypes;
+  const designers=allDesigners(S.settings.designers);
+  const sales=S.settings.sales;
+  const activeFilters=[f.market,f.designer,f.jobType,f.status,f.sales].filter(Boolean).length;
+
+  const filterBar=showFilter?`<div class="filter-bar">
+    <div class="fg"><label>Market</label><select onchange="setFilter('market',this.value)">
+      <option value="">All</option>${markets.map(m=>`<option${m===f.market?" selected":""}>${m}</option>`).join("")}
+    </select></div>
+    <div class="fg"><label>Designer</label><select onchange="setFilter('designer',this.value)">
+      <option value="">All</option>${designers.map(d=>`<option${d===f.designer?" selected":""}>${d}</option>`).join("")}
+    </select></div>
+    <div class="fg"><label>Type</label><select onchange="setFilter('jobType',this.value)">
+      <option value="">All</option>${types.map(t=>`<option${t===f.jobType?" selected":""}>${t}</option>`).join("")}
+    </select></div>
+    <div class="fg"><label>Status</label><select onchange="setFilter('status',this.value)">
+      <option value="">All</option>${STATUSES.map(s=>`<option${s===f.status?" selected":""}>${s}</option>`).join("")}
+    </select></div>
+    <div class="fg"><label>Account</label><select onchange="setFilter('sales',this.value)">
+      <option value="">All</option>${sales.map(s=>`<option${s===f.sales?" selected":""}>${s}</option>`).join("")}
+    </select></div>
+    <span class="filter-count">${cases.length} cases</span>
+    <button onclick="S.hideCompleted=!S.hideCompleted;render()"
+      style="padding:4px 10px;border-radius:6px;border:1.5px solid ${S.hideCompleted?'var(--accent)':'var(--border)'};background:${S.hideCompleted?'#EEF0FF':'transparent'};color:${S.hideCompleted?'var(--accent)':'var(--text3)'};font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">
+      ${S.hideCompleted?'已完成已隱藏':'顯示已完成'}
+    </button>
+    ${activeFilters?`<button class="btn-clear-filter" onclick="clearFilter()">✕ Clear</button>`:""}
+  </div>`:"";
+
+  main.innerHTML=`
+    <div class="header">
+      <div class="logo"><span class="logo-title">Design Dispatch</span><span class="logo-sub">Mona Studio</span></div>
+      <nav class="nav">
+        <button class="nav-btn${S.view==="timeline"?" active":""}" onclick="setView('timeline')" id="nav-timeline">Timeline</button>
+        ${VIEWS.map(v=>`<button class="nav-btn${S.view===v.key?" active":""}" onclick="setView('${v.key}')">${v.label}</button>`).join("")}
+      </nav>
+      <div class="hdr-actions">
+        ${S.view==="list"?`<button class="btn btn-ghost btn-sm" onclick="exportCSV(filtered())">⬇ CSV</button>`:""}
+        ${S.view==="excel"?`<button class="btn btn-ghost btn-sm" onclick="openExcelExportModal()">⬇ Excel</button>`:""}
+        <button class="btn btn-ghost btn-sm" onclick="setView('settings')" title="設定" style="padding:6px 10px">⚙️</button>
+        <button class="btn btn-primary btn-sm" onclick="openNew()">+ New Case</button>
+      </div>
+    </div>
+    ${filterBar}
+    <div class="content">${content}</div>
+    ${renderModal()}
+    ${renderVacationModal()}`;
+}
+
+// ── ACTIONS ────────────────────────────────────────────────────
+function setView(v){ S.view=v; render(); }
+function setFilter(k,v){ S.filter[k]=v; render(); }
+function clearFilter(){ S.filter={market:"",designer:"",jobType:"",status:"",sales:""}; render(); }
+function openNew(){ S.modal={_preset:{designers:[allDesigners(S.settings.designers)[0]||""].filter(Boolean),jobTypes:[S.settings.jobTypes[0]||"V1"]}}; S.parseText=""; S.parseStatus=""; render(); }
+function openNewForDesignerDate(designer,deadline){ S.modal={_preset:{designers:[designer],jobTypes:[S.settings.jobTypes[0]||"V1"],deadline}}; S.parseText=""; S.parseStatus=""; render(); }
+function closeModal(){ S.modal=null; S.parseText=""; S.parseStatus=""; render(); }
+
+function openEdit(id){
+  const c=S.cases.find(x=>x.id===id);
+  if(c){
+    // Normalize legacy single-value fields to arrays
+    const normalized={...c, designers:toArr(c.designers||c.designer), jobTypes:toArr(c.jobTypes||c.jobType)};
+    S.modal=normalized; S.parseText=""; S.parseStatus="";
+    loadProjectLinks(c.notionProject);
+    S.editingLinks={};
+    render();
+  }
+}
+
+// ── MULTI-SELECT DROPDOWN LOGIC ────────────────────────────────
+// Temporary state for modal multi-selects (lives in S.modal object)
+function toggleMsDropdown(id){
+  const dd=document.getElementById(`${id}-dd`);
+  const btn=document.getElementById(`${id}-btn`);
+  if(!dd) return;
+  const isOpen=dd.style.display!=="none";
+  // Close all first
+  document.querySelectorAll(".ms-dropdown").forEach(el=>el.style.display="none");
+  document.querySelectorAll(".ms-trigger").forEach(el=>el.classList.remove("open"));
+  if(!isOpen){ dd.style.display="block"; btn&&btn.classList.add("open"); }
+}
+function closeMsDropdownsOnOutside(e){
+  if(!e.target.closest(".ms-wrap")){
+    document.querySelectorAll(".ms-dropdown").forEach(el=>el.style.display="none");
+    document.querySelectorAll(".ms-trigger").forEach(el=>el.classList.remove("open"));
+  }
+}
+
+function syncModalFields(){
+  if(!S.modal) return;
+  const reviewEl=document.querySelector("input[name='f-review']:checked");
+  const fields={
+    date: document.getElementById("f-date")?.value,
+    deadline: document.getElementById("f-deadline")?.value||"",
+    deadlineTime: document.getElementById("f-deadline-time")?.value||"",
+    market: document.getElementById("f-market")?.value,
+    status: document.getElementById("f-status")?.value,
+    note: document.getElementById("f-note")?.value,
+    notionProject: document.getElementById("f-notion-project")?.value||"",
+    sales: document.getElementById("f-sales-select")?.value||"",
+    review: reviewEl?reviewEl.value:(S.modal._preset?.review||S.modal.review||""),
+  };
+  if(S.modal._preset){
+    Object.assign(S.modal._preset, fields);
+  } else {
+    Object.assign(S.modal, fields);
+  }
+}
+
+function toggleModalDesigner(name,checked){
+  syncModalFields();
+  if(!S.modal||S.modal==="new") S.modal={_preset:{designers:[],jobTypes:[S.settings.jobTypes[0]||"V1"]}};
+  const cur=toArr(S.modal.designers||S.modal._preset?.designers||[]);
+  const updated=checked?[...new Set([...cur,name])]:cur.filter(d=>d!==name);
+  if(S.modal._preset){ S.modal._preset.designers=updated; }
+  else { S.modal.designers=updated; }
+  render();
+}
+function toggleModalJobType(name,checked){
+  syncModalFields();
+  if(!S.modal||S.modal==="new") S.modal={_preset:{jobTypes:[],designers:[]}};
+  const cur=toArr(S.modal.jobTypes||S.modal._preset?.jobTypes||[]);
+  const updated=checked?[...new Set([...cur,name])]:cur.filter(j=>j!==name);
+  if(S.modal._preset){ S.modal._preset.jobTypes=updated; }
+  else { S.modal.jobTypes=updated; }
+  render();
+}
+function setDispatchDate(offset){
+  const d=new Date(); d.setDate(d.getDate()+offset);
+  const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');
+  const el=document.getElementById('f-date');
+  if(el) el.value=`${y}-${m}-${day}`;
+}
+function selectDeadlineTime(val){
+  const el=document.getElementById('f-deadline-time');
+  if(!el) return;
+  el.value = el.value===val ? '' : val;
+  // update chip highlight without re-render
+  document.querySelectorAll('#f-deadline-time').forEach(()=>{});
+  el.parentElement.querySelectorAll('button[type=button]').forEach(btn=>{
+    const active=btn.textContent===el.value;
+    btn.style.border=active?'1.5px solid #4361EE':'1.5px solid #ddd';
+    btn.style.background=active?'#EEF1FD':'#F5F5F5';
+    btn.style.color=active?'#4361EE':'#888';
+  });
+}
+function selectReview(val){
+  syncModalFields();
+  if(S.modal._preset){ S.modal._preset.review=val; }
+  else if(S.modal){ S.modal.review=val; }
+  render();
+}
+
+function saveCase(id){
+  syncModalFields();
+  const isNew=!id||S.modal._preset;
+  const curDesigners = isNew ? toArr(S.modal._preset?.designers) : toArr(S.modal.designers);
+  const curJobTypes  = isNew ? toArr(S.modal._preset?.jobTypes)  : toArr(S.modal.jobTypes);
+  const curReview    = isNew ? (S.modal._preset?.review||"")     : (S.modal.review||"");
+  const sales=document.getElementById("f-sales-select")?.value||"";
+  const notionProject=document.getElementById("f-notion-project")?.value.trim()||"";
+  const notionPageId=(isNew?"":(S.modal.notionPageId||""));
+  const c={
+    id:id||uid(),
+    date:document.getElementById("f-date").value,
+    deadline:document.getElementById("f-deadline").value||"",
+    deadlineTime:document.getElementById("f-deadline-time")?.value.trim()||"",
+    market:document.getElementById("f-market").value,
+    jobTypes:curJobTypes.length?curJobTypes:[S.settings.jobTypes[0]||"V1"],
+    designers:curDesigners.length?curDesigners:[allDesigners(S.settings.designers)[0]||""],
+    sales,
+    status:document.getElementById("f-status").value,
+    note:document.getElementById("f-note").value,
+    emailLink:isNew?"":(S.modal.emailLink||""),
+    review:curReview,
+    notionProject,
+    notionPageId,
+    designerStatus:isNew?{}:(S.modal.designerStatus||{}),
+  };
+  // 雙向同步 case-level status 與 designerStatus
+  if(c.status==="已完成"){
+    toArr(c.designers).forEach(d=>{ c.designerStatus[d]="已完成"; });
+  } else {
+    toArr(c.designers).forEach(d=>{
+      if((c.designerStatus[d]||"")==="已完成") c.designerStatus[d]="進行中";
+    });
+  }
+  // 若 case-level status 設為已完成，所有設計師狀態一併升為已完成
+  if(c.status==="已完成"){
+    toArr(c.designers).forEach(d=>{ c.designerStatus[d]="已完成"; });
+  }
+  if(id&&!isNew){ S.cases=S.cases.map(x=>x.id===id?c:x); }
+  else { S.cases=[c,...S.cases]; }
+  saveCase_db(c);
+  saveProjectLinks(c.notionProject);
+  S.editingLinks={};
+  S.modal=null; S.parseText=""; S.parseStatus="";
+  render();
+}
+
+function deleteCaseFromModal(id){
+  if(!confirm("確定刪除此案件？")) return;
+  S.cases=S.cases.filter(c=>c.id!==id);
+  removeThumb(id);
+  deleteCaseDb(id);
+  S.modal=null;
+  render();
+}
+
+function deleteCase(id){
+  if(!confirm("確定刪除此案件？")) return;
+  S.cases=S.cases.filter(c=>c.id!==id);
+  removeThumb(id);
+  deleteCaseDb(id);
+  render();
+}
+
+function toggleExpandCell(key){
+  if(S.expandedCells.has(key)) S.expandedCells.delete(key);
+  else S.expandedCells.add(key);
+  render();
+}
+async function quickDesignerStatus(caseId,designer,nextStatus){
+  const idx=S.cases.findIndex(x=>x.id===caseId);
+  if(idx<0) return;
+  const c={...S.cases[idx]};
+  c.designerStatus={...c.designerStatus,[designer]:nextStatus};
+  // 如果所有設計師都已完成，自動將 case-level status 升為已完成
+  const allDesignersInCase=toArr(c.designers);
+  const allDone=allDesignersInCase.length>0&&allDesignersInCase.every(d=>(c.designerStatus[d]||"進行中")==="已完成");
+  if(allDone) c.status="已完成";
+  else if(c.status==="已完成"&&!allDone) c.status="進行中"; // 有人取消完成則回退
+  S.cases[idx]=c;
+  render();
+  saveCase_db(c, false); // 僅更新狀態，不重新 sync Notion
+}
+
+// ── SETTINGS ACTIONS ───────────────────────────────────────────
+function addMarket(){ const v=document.getElementById("new-market")?.value.trim(); if(!v) return; if(!S.settings.markets.includes(v)) S.settings.markets.push(v); saveSettings(S.settings); render(); }
+function removeMarket(i){ S.settings.markets.splice(i,1); saveSettings(S.settings); render(); }
+function addJobType(){ const v=document.getElementById("new-jobtype")?.value.trim(); if(!v) return; if(!S.settings.jobTypes.includes(v)) S.settings.jobTypes.push(v); saveSettings(S.settings); render(); }
+function removeJobType(i){ S.settings.jobTypes.splice(i,1); saveSettings(S.settings); render(); }
+function addDesigner(group){ const v=document.getElementById(`new-designer-${group}`)?.value.trim(); if(!v) return; if(!S.settings.designers[group]) S.settings.designers[group]=[]; if(!S.settings.designers[group].includes(v)) S.settings.designers[group].push(v); saveSettings(S.settings); render(); }
+function removeDesigner(group,i){ S.settings.designers[group].splice(i,1); saveSettings(S.settings); render(); }
+function addDesignerGroup(){ const v=document.getElementById("new-designer-group")?.value.trim(); if(!v) return; if(!S.settings.designers[v]) S.settings.designers[v]=[]; saveSettings(S.settings); render(); }
+function addSales(){ const v=document.getElementById("new-sales")?.value.trim(); if(!v) return; if(!S.settings.sales.includes(v)) S.settings.sales.push(v); saveSettings(S.settings); render(); }
+function removeSales(i){ S.settings.sales.splice(i,1); saveSettings(S.settings); render(); }
+function renameSales(i,v){ if(v) S.settings.sales[i]=v; saveSettings(S.settings); }
+
+// ── EMAIL PARSER ───────────────────────────────────────────────
+function parseEmail(){
+  const text=S.parseText||"";
+  if(!text.trim()){ S.parseStatus="請貼上信件內容"; render(); return; }
+  const txt=text.toUpperCase();
+  const result={};
+  for(const m of S.settings.markets){ if(txt.includes(m.toUpperCase())){ result.market=m; break; } }
+  for(const j of S.settings.jobTypes){ if(txt.toUpperCase().includes(j.toUpperCase())){ result.jobType=j; break; } }
+  const dlMatch=text.match(/(?:deadline|截止|due|by|before)[^\d]*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})/i)||text.match(/(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})/);
+  if(dlMatch){ result.deadline=dlMatch[1].replace(/\//g,"-"); }
+  for(const d of allDesigners(S.settings.designers)){ if(text.includes(d)){ result.designer=d; break; } }
+  for(const s of S.settings.sales){ if(text.toLowerCase().includes(s.toLowerCase())){ result.sales=s; break; } }
+  if(result.market){ const el=document.getElementById("f-market"); if(el) el.value=result.market; }
+  if(result.jobType){
+    if(S.modal&&S.modal._preset){ S.modal._preset.jobTypes=[result.jobType]; }
+    else if(S.modal){ S.modal.jobTypes=[result.jobType]; }
+  }
+  if(result.deadline){ const el=document.getElementById("f-deadline"); if(el) el.value=result.deadline; }
+  if(result.designer){
+    if(S.modal&&S.modal._preset){ S.modal._preset.designers=[result.designer]; }
+    else if(S.modal){ S.modal.designers=[result.designer]; }
+  }
+  const found=Object.keys(result).length;
+  S.parseStatus=found
+    ? `✅ 辨識到 ${found} 個欄位：${Object.entries(result).map(([k,v])=>`${k}=${v}`).join("、")}`
+    : "⚠️ 未辨識到已知欄位，請手動填寫";
+  const ps=document.getElementById("parse-status");
+  if(ps) ps.textContent=S.parseStatus;
+}
+
+// ── VACATION ACTIONS ───────────────────────────────────────────
+function openVacationModal(designer){ S.vacationModal={designer}; S.editingVacIdx=null; render(); }
+function closeVacationModal(){ S.vacationModal=null; S.editingVacIdx=null; render(); }
+
+function toggleNewVacHours(){
+  const sel=document.getElementById("vac-hours-sel");
+  const custom=document.getElementById("vac-hours-custom");
+  if(sel&&custom){ custom.style.display=sel.value==="custom"?"block":"none"; }
+}
+function toggleEditVacHours(i){
+  const sel=document.getElementById(`edit-vac-hours-sel-${i}`);
+  const custom=document.getElementById(`edit-vac-hours-custom-${i}`);
+  if(sel&&custom){ custom.style.display=sel.value==="custom"?"block":"none"; }
+}
+
+async function addVacation(designer){
+  const start=document.getElementById("vac-start")?.value;
+  const end=document.getElementById("vac-end")?.value;
+  const vacType=document.getElementById("vac-type")?.value||"特休";
+  const hoursSel=document.getElementById("vac-hours-sel")?.value||"";
+  const hoursCustom=document.getElementById("vac-hours-custom")?.value||"";
+  const note=document.getElementById("vac-note")?.value.trim()||"";
+  if(!start||!end){ alert("請選擇日期"); return; }
+  if(end<start){ alert("結束日期不能早於開始日期"); return; }
+  let hours=null;
+  if(hoursSel==="custom"&&hoursCustom) hours=parseFloat(hoursCustom);
+  else if(hoursSel) hours=parseFloat(hoursSel);
+  const v=await addVacationDb(designer,start,end,vacType,hours,note);
+  if(v){ S.vacations.push(v); render(); }
+}
+
+async function saveEditVacation(designer,idx){
+  const list=S.vacations.filter(v=>v.designer===designer);
+  const target=list[idx];
+  if(!target) return;
+  const start=document.getElementById(`edit-vac-start-${idx}`)?.value;
+  const end=document.getElementById(`edit-vac-end-${idx}`)?.value;
+  const vacType=document.getElementById(`edit-vac-type-${idx}`)?.value||"特休";
+  const hoursSel=document.getElementById(`edit-vac-hours-sel-${idx}`)?.value||"";
+  const hoursCustom=document.getElementById(`edit-vac-hours-custom-${idx}`)?.value||"";
+  const note=document.getElementById(`edit-vac-note-${idx}`)?.value.trim()||"";
+  if(!start||!end){ alert("請選擇日期"); return; }
+  if(end<start){ alert("結束日期不能早於開始日期"); return; }
+  let hours=null;
+  if(hoursSel==="custom"&&hoursCustom) hours=parseFloat(hoursCustom);
+  else if(hoursSel) hours=parseFloat(hoursSel);
+  const globalIdx=S.vacations.indexOf(target);
+  const updated={...target,start,end,vacType,hours,note};
+  S.vacations[globalIdx]=updated;
+  await updateVacationDb(target._dbId,{start,end,vacType,hours,note});
+  S.editingVacIdx=null;
+  render();
+}
+
+async function deleteVacation(designer,idx){
+  if(!confirm("確定刪除此休假記錄？")) return;
+  const list=S.vacations.filter(v=>v.designer===designer);
+  const target=list[idx];
+  if(!target) return;
+  const globalIdx=S.vacations.indexOf(target);
+  S.vacations.splice(globalIdx,1);
+  await removeVacationDb(target._dbId);
+  S.editingVacIdx=null;
+  render();
+}
+
+// ── FREE ROW ACTIONS ───────────────────────────────────────────
+function addFreeRow(){
+  const row={id:uid(),label:"備注列",cells:{}};
+  S.freeRows.push(row);
+  saveFreeRowDb(row);
+  render();
+}
+function deleteFreeRow(id){
+  S.freeRows=S.freeRows.filter(r=>r.id!==id);
+  deleteFreeRowDb(id);
+  render();
+}
+function saveFreeRowLabel(id,label){
+  const row=S.freeRows.find(r=>r.id===id);
+  if(row){ row.label=label; saveFreeRowDb(row); }
+}
+function saveFreeLine(rowId,date,idx,text){
+  const row=S.freeRows.find(r=>r.id===rowId);
+  if(!row) return;
+  const lines=parseFreeCellLines(row.cells[date]);
+  while(lines.length<=idx) lines.push({text:"",struck:false});
+  lines[idx]={...lines[idx],text:(text||"").trim()};
+  while(lines.length>1&&!lines[lines.length-1].text) lines.pop();
+  row.cells[date]=lines;
+  saveFreeRowDb(row);
+}
+function toggleFreeLineStrike(rowId,date,idx){
+  const row=S.freeRows.find(r=>r.id===rowId);
+  if(!row) return;
+  const lines=parseFreeCellLines(row.cells[date]);
+  while(lines.length<=idx) lines.push({text:"",struck:false});
+  lines[idx]={...lines[idx],struck:!lines[idx].struck};
+  row.cells[date]=lines;
+  saveFreeRowDb(row);
+  render();
+}
+function addFreeLine(rowId,date){
+  const row=S.freeRows.find(r=>r.id===rowId);
+  if(!row) return;
+  const lines=parseFreeCellLines(row.cells[date]);
+  lines.push({text:"",struck:false});
+  row.cells[date]=lines;
+  saveFreeRowDb(row);
+  render();
+}
+function addFreeCellLine(rowId,date){
+  const row=S.freeRows.find(r=>r.id===rowId);
+  if(!row) return;
+  if(!row.cells[date]) row.cells[date]=[];
+  row.cells[date].push({text:"",struck:false});
+  saveFreeRowDb(row);
+  render();
+}
+function deleteFreeLine(rowId,date,idx){
+  const row=S.freeRows.find(r=>r.id===rowId);
+  if(!row) return;
+  const lines=parseFreeCellLines(row.cells[date]);
+  lines.splice(idx,1);
+  row.cells[date]=lines.length?lines:[];
+  saveFreeRowDb(row);
+  render();
+}
+function saveFreeCell(rowId,date,idx,text){
+  const row=S.freeRows.find(r=>r.id===rowId);
+  if(!row) return;
+  if(!row.cells[date]) row.cells[date]=[];
+  if(!row.cells[date][idx]) row.cells[date][idx]={text:"",struck:false};
+  row.cells[date][idx].text=text;
+  saveFreeRowDb(row);
+}
+function toggleFreeCellStrike(rowId,date,idx){
+  const row=S.freeRows.find(r=>r.id===rowId);
+  if(!row||!row.cells[date]||!row.cells[date][idx]) return;
+  row.cells[date][idx].struck=!row.cells[date][idx].struck;
+  saveFreeRowDb(row);
+  render();
+}
+
+// ── INIT ───────────────────────────────────────────────────────
+async function initApp(){
+  document.getElementById("app").innerHTML=`
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;gap:16px;color:#888">
+      <div style="font-size:24px">🎨</div>
+      <div style="font-size:14px;font-weight:600">載入中...</div>
+      <div style="width:200px;height:3px;background:#eee;border-radius:2px;overflow:hidden">
+        <div style="height:100%;background:var(--accent);border-radius:2px;animation:load-bar 1.5s ease infinite" id="load-bar"></div>
+      </div>
+    </div>
+    <style>@keyframes load-bar{0%{width:0%}50%{width:70%}100%{width:100%}}</style>`;
+  try {
+    const [cases,settings,vacations,freeRows]=await Promise.all([
+      loadCases(), loadSettings(), loadVacations(), loadFreeRows()
+    ]);
+    S.cases=cases;
+    S.settings=settings;
+    S.vacations=vacations;
+    S.freeRows=freeRows;
+    if(!S.freeRows.length){ const row={id:uid(),label:"備忘",cells:{}}; S.freeRows.push(row); saveFreeRowDb(row); }
+    else if(S.freeRows.length>1){ S.freeRows.slice(1).forEach(r=>deleteFreeRowDb(r.id)); S.freeRows=S.freeRows.slice(0,1); }
+    cleanupOldThumbs();
+    render();
+  } catch(e) {
+    console.error("initApp error",e);
+    document.getElementById("app").innerHTML=`<div style="padding:40px;text-align:center;color:#E74C3C">
+      <div style="font-size:20px;margin-bottom:12px">❌ 載入失敗</div>
+      <div style="font-size:13px;color:#888">無法連接到資料庫，請檢查網路後重新整理</div>
+    </div>`;
+  }
+}
+
+initApp();
+</script>
+</body>
+</html>
