@@ -705,7 +705,8 @@ document.getElementById("excel-export-overlay")?.remove();
 // Normalize old single-string fields to arrays
 function toArr(v){ if(!v) return []; if(Array.isArray(v)) return v; return [v]; }
 function arrLabel(arr){ return toArr(arr).join(", ")||"—"; }
-function getFiscalYear(dateStr){ return dateStr?parseInt(dateStr.slice(0,4)):null; }
+function getFiscalYear(dateStr){ if(!dateStr) return null; const y=parseInt(dateStr.slice(0,4)),m=parseInt(dateStr.slice(5,7)); return m>=12?y+1:y; }
+function fiscalYear(){ const n=new Date(); return n.getMonth()===11?n.getFullYear()+1:n.getFullYear(); }
 
 // ── STATE ──────────────────────────────────────────────────────
 let S = {
@@ -1156,7 +1157,7 @@ ${dateHeaders}
 
 // ── STATS VIEW ─────────────────────────────────────────────────
 function renderStats(){
-const year=(()=>{const n=new Date();return n.getMonth()>=9?n.getFullYear()+1:n.getFullYear();})();
+const year=fiscalYear();
 const todayStr=today();
 const types=S.settings.jobTypes;
 const designers=allDesigners(S.settings.designers);
@@ -1164,12 +1165,12 @@ const EXCLUDED_FROM_DESIGNER_STATS=["Note"];
 
 // Time range logic
 const isCustom=S.statsTimeRange==="custom";
-const statsStart=isCustom&&S.statsStart?S.statsStart:`${year}-01-01`;
-const statsEnd=isCustom&&S.statsEnd?S.statsEnd:`${year}-12-31`;
+const statsStart=isCustom&&S.statsStart?S.statsStart:`${year-1}-12-01`;
+const statsEnd=isCustom&&S.statsEnd?S.statsEnd:`${year}-11-30`;
 
 const rangeLabel = isCustom&&S.statsStart&&S.statsEnd
 ? `${S.statsStart} ～ ${S.statsEnd}`
-: `${year} 年全年`;
+: `${year} 年度（${year-1}/12/1 ～ ${year}/11/30）`;
 
 const allCases=S.cases.filter(c=>c.date>=statsStart&&c.date<=statsEnd);
 const yearlyForStats=allCases.filter(c=>c.status!=="擱置");
@@ -1219,7 +1220,7 @@ const hasVac=designers.some(d=>VAC_TYPES.some(t=>(vacByDesigner[d][t]||0)>0));
 // Time range selector
 const rangeSelector=`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding:12px 14px;background:#F8F8FF;border-radius:10px;border:1.5px solid #E0E0F5">
 <span style="font-size:11px;font-weight:700;color:#888">統計範圍：</span>
-<button onclick="S.statsTimeRange='all';render()" style="padding:5px 14px;border:none;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;background:${!isCustom?"var(--accent)":"#F0F0F8"};color:${!isCustom?"#fff":"var(--text2)"}">全部（${year}年）</button>
+<button onclick="S.statsTimeRange='all';render()" style="padding:5px 14px;border:none;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;background:${!isCustom?"var(--accent)":"#F0F0F8"};color:${!isCustom?"#fff":"var(--text2)"}">年度（${year-1}/12 ～ ${year}/11）</button>
 <button onclick="S.statsTimeRange='custom';render()" style="padding:5px 14px;border:none;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;background:${isCustom?"var(--accent)":"#F0F0F8"};color:${isCustom?"#fff":"var(--text2)"}">自訂區間</button>
 ${isCustom?`
 <input type="date" value="${S.statsStart}" onchange="S.statsStart=this.value;render()" style="padding:4px 8px;border-radius:6px;border:1.5px solid #ddd;font-size:12px;font-family:inherit"/>
@@ -1405,7 +1406,7 @@ const goodCases=reviewedCases.filter(c=>c.review==="順利");
     </div>`;
   }
 
-  const currentYear = new Date().getFullYear();
+  const currentYear = fiscalYear();
   const yearSet = new Set(reviewedCases.map(c=>String(getFiscalYear(c.date)||"")).filter(Boolean));
   const years = [...yearSet].sort((a,b)=>b.localeCompare(a));
 
@@ -1763,7 +1764,8 @@ function renderVacationModal(){
         </div>
         <button onclick="addVacation('${designer}')" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:9px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">確認新增</button>
       </div>
-      <div style="display:flex;justify-content:flex-end;margin-top:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:8px">
+        <button onclick="clearOldVacations('${designer}')" style="font-size:11px;padding:5px 10px;border:1px solid #FFCDD2;border-radius:7px;background:#FFF0EE;color:#E74C3C;cursor:pointer;font-family:inherit;font-weight:600">🗑 清除 ${fiscalYear()-1} 年度前紀錄</button>
         <button class="btn-cancel" onclick="closeVacationModal()">關閉</button>
       </div>
     </div>
@@ -2161,6 +2163,19 @@ async function deleteVacation(designer,idx){
   S.vacations.splice(globalIdx,1);
   await removeVacationDb(target._dbId);
   S.editingVacIdx=null;
+  render();
+}
+
+async function clearOldVacations(designer){
+  const fyStart=`${fiscalYear()-1}-12-01`;
+  const toRemove=S.vacations.filter(v=>v.designer===designer&&v.end<fyStart);
+  if(!toRemove.length){ alert("沒有需要清除的舊休假紀錄（2026/12/1 前結束）"); return; }
+  if(!confirm(`確定刪除 ${designer} 在 ${fyStart} 前結束的 ${toRemove.length} 筆休假記錄？此操作不可復原。`)) return;
+  for(const v of toRemove){
+    const idx=S.vacations.indexOf(v);
+    if(idx>=0) S.vacations.splice(idx,1);
+    await removeVacationDb(v._dbId);
+  }
   render();
 }
 
