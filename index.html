@@ -1655,14 +1655,17 @@ function renderModal(){
 function renderVacationModal(){
   if(!S.vacationModal) return "";
   const {designer}=S.vacationModal;
-  const vacFyStart=`${fiscalYear()-1}-12-01`;
+  const showPrev=!!S.vacationModal.showPrev;
+  const viewFY=showPrev?fiscalYear()-1:fiscalYear();
+  const vacFyStart=`${viewFY-1}-12-01`;
+  const vacFyEnd=`${viewFY}-11-30`;
   const existing=S.vacations.map((v,gi)=>({v,gi}))
-    .filter(o=>o.v.designer===designer&&(o.v.end||o.v.start)>=vacFyStart)
+    .filter(o=>o.v.designer===designer&&(o.v.end||o.v.start)>=vacFyStart&&(!showPrev||o.v.start<=vacFyEnd))
     .sort((a,b)=>a.v.start.localeCompare(b.v.start));
   const VAC_COLORS={"特休":"#4361EE","病假":"#F9844A","其他":"#43BCCD"};
 
   const existingRows=existing.length===0
-    ? `<div style="color:#bbb;font-size:12px;text-align:center;padding:8px">FY${fiscalYear()} 尚無休假記錄</div>`
+    ? `<div style="color:#bbb;font-size:12px;text-align:center;padding:8px">FY${viewFY} 尚無休假記錄</div>`
     : existing.map(({v,gi:i})=>{
       const col=VAC_COLORS[v.vacType||"特休"]||"#888";
       const isEditing=S.editingVacIdx===i;
@@ -1672,7 +1675,7 @@ function renderVacationModal(){
         const hoursVal=v.hours?String(v.hours):"";
         const isCustomHours=hoursVal&&hoursVal!=="4"&&hoursVal!=="2";
         return `<div style="background:#F0F4FF;border:1.5px solid var(--accent);border-radius:9px;padding:12px;margin-bottom:8px">
-          <div style="font-size:11px;font-weight:700;color:var(--accent);margin-bottom:10px">✏️ 編輯休假</div>
+          <div style="font-size:11px;font-weight:700;color:var(--accent);margin-bottom:10px">編輯休假</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
             <div>
               <label style="font-size:10px;font-weight:700;color:#888;display:block;margin-bottom:3px">假別</label>
@@ -1720,21 +1723,20 @@ function renderVacationModal(){
         </div>`;
       }
       return `<div onclick="S.editingVacIdx=${i};render()"
-        style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:#FFF8E1;border-radius:7px;margin-bottom:6px;font-size:12px;cursor:pointer;transition:background .15s"
-        onmouseover="this.style.background='#FFF0CC'" onmouseout="this.style.background='#FFF8E1'">
-        <span style="background:${col};color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;font-weight:700;flex-shrink:0">${v.vacType||"特休"}</span>
+        style="display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid #EFEFF3;font-size:12px;cursor:pointer;transition:background .15s"
+        onmouseover="this.style.background='#FAFAFC'" onmouseout="this.style.background='transparent'">
+        <span style="color:${col};font-size:11px;font-weight:700;flex-shrink:0;min-width:28px">${v.vacType||"特休"}</span>
         <span style="font-weight:600;flex-shrink:0">${v.start}${v.end!==v.start?` ～ ${v.end}`:""}</span>
         ${v.note?`<span style="color:#aaa;font-size:11px;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${v.note}</span>`:""}
-        <span style="color:#ccc;font-size:11px;flex-shrink:0">✏️</span>
       </div>`;
     }).join("");
 
   return `<div class="overlay" onclick="if(event.target===this)closeVacationModal()">
     <div class="modal" style="max-width:400px">
-      <h3>🏖 ${designer} 的休假設定</h3>
-      <div style="font-size:11px;color:#999;margin:-6px 0 10px">FY${fiscalYear()}（${vacFyStart.replace(/-/g,"/")} 起）</div>
+      <h3>${designer} 的休假設定</h3>
+      <div style="font-size:11px;color:#999;margin:-6px 0 10px">FY${viewFY}（${vacFyStart.replace(/-/g,"/")} ～ ${vacFyEnd.replace(/-/g,"/")}）</div>
       <div style="margin-bottom:14px">${existingRows}</div>
-      <div style="background:#F8F8FF;border-radius:10px;padding:14px;border:1.5px solid #E0E0F5">
+      <div style="display:${showPrev?"none":"block"};background:#F8F8FF;border-radius:10px;padding:14px;border:1.5px solid #E0E0F5">
         <div style="font-size:11px;font-weight:700;color:#888;margin-bottom:10px">新增休假</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
           <div><label style="font-size:11px;font-weight:700;color:#888;display:block;margin-bottom:4px">假別</label>
@@ -1771,7 +1773,10 @@ function renderVacationModal(){
         <button onclick="addVacation('${designer}')" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:9px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">確認新增</button>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:8px">
-        <button onclick="clearOldVacations('${designer}')" style="font-size:11px;padding:5px 10px;border:1px solid #FFCDD2;border-radius:7px;background:#FFF0EE;color:#E74C3C;cursor:pointer;font-family:inherit;font-weight:600">🗑 清除 ${fiscalYear()-1} 年度前紀錄</button>
+        <div style="display:flex;gap:6px">
+          <button onclick="S.vacationModal.showPrev=${!showPrev};S.editingVacIdx=null;render()" style="font-size:11px;padding:5px 10px;border:1px solid #DDDDE8;border-radius:7px;background:#fff;color:#666;cursor:pointer;font-family:inherit;font-weight:600">${showPrev?`返回 ${fiscalYear()} 年度`:`查看 ${fiscalYear()-1} 年度紀錄`}</button>
+          <button onclick="clearOldVacations('${designer}')" style="font-size:11px;padding:5px 10px;border:1px solid #FFCDD2;border-radius:7px;background:#fff;color:#E74C3C;cursor:pointer;font-family:inherit;font-weight:600">清除 ${fiscalYear()-1} 年度前紀錄</button>
+        </div>
         <button class="btn-cancel" onclick="closeVacationModal()">關閉</button>
       </div>
     </div>
