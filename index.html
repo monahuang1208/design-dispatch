@@ -1655,12 +1655,15 @@ function renderModal(){
 function renderVacationModal(){
   if(!S.vacationModal) return "";
   const {designer}=S.vacationModal;
-  const existing=S.vacations.filter(v=>v.designer===designer).sort((a,b)=>a.start.localeCompare(b.start));
+  const vacFyStart=`${fiscalYear()-1}-12-01`;
+  const existing=S.vacations.map((v,gi)=>({v,gi}))
+    .filter(o=>o.v.designer===designer&&(o.v.end||o.v.start)>=vacFyStart)
+    .sort((a,b)=>a.v.start.localeCompare(b.v.start));
   const VAC_COLORS={"特休":"#4361EE","病假":"#F9844A","其他":"#43BCCD"};
 
   const existingRows=existing.length===0
-    ? `<div style="color:#bbb;font-size:12px;text-align:center;padding:8px">尚無休假記錄</div>`
-    : existing.map((v,i)=>{
+    ? `<div style="color:#bbb;font-size:12px;text-align:center;padding:8px">FY${fiscalYear()} 尚無休假記錄</div>`
+    : existing.map(({v,gi:i})=>{
       const col=VAC_COLORS[v.vacType||"特休"]||"#888";
       const isEditing=S.editingVacIdx===i;
 
@@ -1729,6 +1732,7 @@ function renderVacationModal(){
   return `<div class="overlay" onclick="if(event.target===this)closeVacationModal()">
     <div class="modal" style="max-width:400px">
       <h3>🏖 ${designer} 的休假設定</h3>
+      <div style="font-size:11px;color:#999;margin:-6px 0 10px">FY${fiscalYear()}（${vacFyStart.replace(/-/g,"/")} 起）</div>
       <div style="margin-bottom:14px">${existingRows}</div>
       <div style="background:#F8F8FF;border-radius:10px;padding:14px;border:1.5px solid #E0E0F5">
         <div style="font-size:11px;font-weight:700;color:#888;margin-bottom:10px">新增休假</div>
@@ -2132,8 +2136,7 @@ async function addVacation(designer){
 }
 
 async function saveEditVacation(designer,idx){
-  const list=S.vacations.filter(v=>v.designer===designer);
-  const target=list[idx];
+  const target=S.vacations[idx];
   if(!target) return;
   const start=document.getElementById(`edit-vac-start-${idx}`)?.value;
   const end=document.getElementById(`edit-vac-end-${idx}`)?.value;
@@ -2156,8 +2159,7 @@ async function saveEditVacation(designer,idx){
 
 async function deleteVacation(designer,idx){
   if(!confirm("確定刪除此休假記錄？")) return;
-  const list=S.vacations.filter(v=>v.designer===designer);
-  const target=list[idx];
+  const target=S.vacations[idx];
   if(!target) return;
   const globalIdx=S.vacations.indexOf(target);
   S.vacations.splice(globalIdx,1);
@@ -2169,7 +2171,7 @@ async function deleteVacation(designer,idx){
 async function clearOldVacations(designer){
   const fyStart=`${fiscalYear()-1}-12-01`;
   const toRemove=S.vacations.filter(v=>v.designer===designer&&v.end<fyStart);
-  if(!toRemove.length){ alert("沒有需要清除的舊休假紀錄（2026/12/1 前結束）"); return; }
+  if(!toRemove.length){ alert(`沒有需要清除的舊休假紀錄（${fyStart.replace(/-/g,"/")} 前結束）`); return; }
   if(!confirm(`確定刪除 ${designer} 在 ${fyStart} 前結束的 ${toRemove.length} 筆休假記錄？此操作不可復原。`)) return;
   for(const v of toRemove){
     const idx=S.vacations.indexOf(v);
