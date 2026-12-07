@@ -2021,9 +2021,14 @@ function saveCase(id){
   if(c.status==="已完成"){
     toArr(c.designers).forEach(d=>{ c.designerStatus[d]="已完成"; });
   }
+  // 只有 Notion 會用到的欄位有變動時才同步（回顧、狀態等不觸發）
+  const prev=(id&&!isNew)?S.cases.find(x=>x.id===id):null;
+  const NOTION_FIELDS=["date","deadline","market","jobTypes","designers","sales","note","notionProject"];
+  const norm=(k,v)=>(k==="jobTypes"||k==="designers")?JSON.stringify(toArr(v)):String(v??"").trim();
+  const notionChanged=!prev||NOTION_FIELDS.some(k=>norm(k,prev[k])!==norm(k,c[k]));
   if(id&&!isNew){ S.cases=S.cases.map(x=>x.id===id?c:x); }
   else { S.cases=[c,...S.cases]; }
-  saveCase_db(c);
+  saveCase_db(c, notionChanged);
   saveProjectLinks(c.notionProject);
   S.editingLinks={};
   S.modal=null; S.parseText=""; S.parseStatus="";
