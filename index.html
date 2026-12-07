@@ -792,7 +792,7 @@ const done=filtered.filter(c=>c.status==="已完成").sort(sortKey);
 const sorted=[...undone,...done];
 
 const rows = sorted.length===0
-? `<tr><td colspan="9" class="empty">尚無派案記錄 — 點右上角「+ New Case」開始</td></tr>`
+? `<tr><td colspan="9" class="empty">尚無派案記錄</td></tr>`
 : sorted.map(c=>{
 const isDone=c.status==="已完成";
 const rowBg=isDone?"background:#F5F5F5":"";
@@ -1350,14 +1350,16 @@ if(f.jobType&&!toArr(c.jobTypes).includes(f.jobType)) return false;
 return true;
 });
 
-const total=reviewedCases.length;
-const goodCases=reviewedCases.filter(c=>c.review==="順利");
-  const badCases=reviewedCases.filter(c=>c.review==="有問題");
+const statsFY=fiscalYear();
+const fyCases=reviewedCases.filter(c=>getFiscalYear(c.date)===statsFY);
+const total=fyCases.length;
+const goodCases=fyCases.filter(c=>c.review==="順利");
+  const badCases=fyCases.filter(c=>c.review==="有問題");
   const goodRate=total>0?Math.round(goodCases.length/total*100):0;
 
-  const statsBar=total>0?`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:1.25rem">
+  const statsBar=reviewedCases.length>0?`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:1.25rem">
     <div style="background:var(--surface2);border-radius:9px;padding:12px 14px">
-      <div style="font-size:11px;color:var(--text3);margin-bottom:3px">已回顧</div>
+      <div style="font-size:11px;color:var(--text3);margin-bottom:3px">已回顧 · FY${statsFY}</div>
       <div style="font-size:22px;font-weight:700;color:var(--text)">${total}</div>
     </div>
     <div style="background:var(--surface2);border-radius:9px;padding:12px 14px">
@@ -1442,7 +1444,7 @@ const goodCases=reviewedCases.filter(c=>c.review==="順利");
     </div>`;
   }
 
-  if(total===0&&!f.market&&!f.designer&&!f.jobType)
+  if(reviewedCases.length===0&&!f.market&&!f.designer&&!f.jobType)
     return `<div>${filterBar}<div class="empty" style="padding:60px">尚無回顧記錄 — 在編輯案件中標記「回顧」後會顯示在此</div></div>`;
 
   return `<div>${filterBar}${statsBar}${years.map(renderYearBlock).join("")}</div>`;
@@ -1796,7 +1798,6 @@ function render(){
           </nav>
           <div class="hdr-actions">
             <button class="btn btn-ghost btn-sm" onclick="setView('settings')" title="設定" style="padding:6px 10px">⚙️</button>
-            <button class="btn btn-ghost btn-sm" onclick="openNew()">+ New Case</button>
           </div>
         </div>
         <div style="flex:1;overflow:hidden">
@@ -1861,7 +1862,6 @@ function render(){
         ${S.view==="list"?`<button class="btn btn-ghost btn-sm" onclick="exportCSV(filtered())">⬇ CSV</button>`:""}
         ${(S.view==="excel"||S.view==="stats")?`<button class="btn btn-ghost btn-sm" onclick="openExcelExportModal()">⬇ Excel</button>`:""}
         <button class="btn btn-ghost btn-sm" onclick="setView('settings')" title="設定" style="padding:6px 10px">⚙️</button>
-        <button class="btn btn-primary btn-sm" onclick="openNew()">+ New Case</button>
       </div>
     </div>
     ${filterBar}
