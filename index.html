@@ -426,6 +426,7 @@ jobTypes,
 markets: orderedMarkets,
 designers:map.designers|| DEFAULT_DESIGNERS,
 sales,
+holidays: (map.holidays && typeof map.holidays==="object" && !Array.isArray(map.holidays)) ? map.holidays : {},
 };
 }
 async function saveSettings(s){
@@ -711,7 +712,7 @@ function fiscalYear(){ const n=new Date(); return n.getMonth()===11?n.getFullYea
 // ── STATE ──────────────────────────────────────────────────────
 let S = {
 cases: [],
-settings: { jobTypes:DEFAULT_JOB_TYPES, markets:DEFAULT_MARKETS, designers:DEFAULT_DESIGNERS, sales:DEFAULT_SALES },
+settings: { jobTypes:DEFAULT_JOB_TYPES, markets:DEFAULT_MARKETS, designers:DEFAULT_DESIGNERS, sales:DEFAULT_SALES, holidays:{} },
 vacations: [],
 freeRows: [],
 view: "excel",
@@ -874,7 +875,7 @@ style="background:none;border:none;cursor:pointer;font-size:9px;padding:0 2px;co
 style="background:none;border:none;cursor:pointer;font-size:9px;padding:0 2px;color:#ddd;line-height:1.5;flex-shrink:0" onmouseover="this.style.color='#E74C3C'" onmouseout="this.style.color='#ddd'">×</button>
 </div>`;
 }).join("");
-return `<td style="vertical-align:top;border:1px solid #E8E8F0;padding:4px">
+return `<td style="vertical-align:top;border:1px solid #E8E8F0;padding:4px${getHoliday(date)!==null?";background:#E4E4E8":""}">
 ${linesHtml}
 <button onclick="addFreeLine('${row.id}','${date}')"
 style="background:none;border:none;cursor:pointer;font-size:10px;color:#ddd;padding:0;width:100%;text-align:left;font-family:inherit;margin-top:1px">＋</button>
@@ -979,10 +980,13 @@ const isToday=d===todayStr;
 const isPast=d<todayStr;
 const dt=new Date(d);
 const label=`${dt.getMonth()+1}/${dt.getDate()} (${DAY_SHORT[dt.getDay()]})`;
+const hol=getHoliday(d);
 let thStyle="";
-if(isToday) thStyle="background:#FEF9E7;color:#D4AC0D;font-weight:800";
+if(hol!==null) thStyle=`background:#D5D5DA;color:#8A8A90;${isToday?"font-weight:800;":""}`;
+else if(isToday) thStyle="background:#FEF9E7;color:#D4AC0D;font-weight:800";
 else thStyle="background:#F0F0F8;color:var(--text2)";
-return `<th class="excel-th-date" style="${thStyle}">${label}</th>`;
+const holLabel=hol!==null?`<div style="font-size:9px;font-weight:600;margin-top:1px;overflow:hidden;text-overflow:ellipsis">${hol?escHtml(hol):"節假日"}</div>`:"";
+return `<th class="excel-th-date" style="${thStyle};cursor:pointer" onclick="toggleHoliday('${d}')" title="${hol!==null?"點擊取消節假日":"點擊設為節假日"}">${label}${holLabel}</th>`;
 }).join("");
 
 // Count cases per designer per day (for workload warning)
@@ -1023,7 +1027,12 @@ const onVacation=isDesignerOnVacation(designer,date);
 
 // 特休/病假/其他 → 顯示小標記，均保留可排案
 const allVacs=isDesignerHasAnyVacation(designer,date);
-const vacBg=onVacation?"background:#EEF4FD;":"";
+// 整天假（未填時數）才壓底色，顏色跟著假別
+const VAC_BG={"特休":"#E3EDFC","病假":"#FDE8DA","其他":"#DDF2F5"};
+const fullDayVac=allVacs.find(v=>!v.hours);
+const isHoliday=getHoliday(date)!==null;
+const vacBg=isHoliday?"background:#E4E4E8;"
+:fullDayVac?`background:${VAC_BG[fullDayVac.vacType||"特休"]||VAC_BG["其他"]};`:"";
 const otherVacBadge=allVacs.length
 ? allVacs.map(v=>{
 const vt=v.vacType||"特休";
@@ -1143,7 +1152,7 @@ ${todayBtn}
 </div>`;
 return `<div class="excel-wrap">
 ${nav}
-<div style="overflow-x:auto;overflow-y:auto;max-height:calc(100vh - 160px)">
+<div data-scroll-key="excel" style="overflow-x:auto;overflow-y:auto;max-height:calc(100vh - 160px)">
 <table class="excel-table" style="width:100%;table-layout:fixed">
 <thead style="position:sticky;top:0;z-index:15"><tr>
 <th class="excel-th-corner" style="padding:6px 10px;font-size:10px;font-weight:700;color:#888;position:sticky;left:0;top:0;z-index:25;text-align:center;vertical-align:middle">設計師 ╲ 截止日</th>
@@ -1793,6 +1802,19 @@ const VIEWS=[
 function render(){
   const main=document.getElementById("app");
   if(!main) return;
+  // 重畫前記住捲動位置，畫完還原，避免點按鈕時頁面跳回頂端
+  const _scroll={win:[window.scrollX,window.scrollY],view:S.view,els:{}};
+  main.querySelectorAll("[data-scroll-key]").forEach(el=>{_scroll.els[el.dataset.scrollKey]=[el.scrollLeft,el.scrollTop];});
+  _renderInner(main);
+  if(_scroll.view===S.view){
+    main.querySelectorAll("[data-scroll-key]").forEach(el=>{
+      const pos=_scroll.els[el.dataset.scrollKey];
+      if(pos){ el.scrollLeft=pos[0]; el.scrollTop=pos[1]; }
+    });
+    window.scrollTo(_scroll.win[0],_scroll.win[1]);
+  }
+}
+function _renderInner(main){
 
   // Timeline tab
   if(S.view==="timeline"){
@@ -1877,6 +1899,28 @@ function render(){
     <div class="content">${content}</div>
     ${renderModal()}
     ${renderVacationModal()}`;
+}
+
+// ── HOLIDAYS ───────────────────────────────────────────────────
+// 回傳節假日名稱（可能是空字串）；不是節假日回傳 null
+function getHoliday(dateStr){
+  const h=(S.settings&&S.settings.holidays)||{};
+  return Object.prototype.hasOwnProperty.call(h,dateStr)?(h[dateStr]||""):null;
+}
+function escHtml(t){ return String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function toggleHoliday(dateStr){
+  if(!S.settings.holidays) S.settings.holidays={};
+  const cur=getHoliday(dateStr);
+  if(cur!==null){
+    if(!confirm(`取消 ${dateStr}${cur?`（${cur}）`:""} 的節假日設定？`)) return;
+    delete S.settings.holidays[dateStr];
+  } else {
+    const name=prompt(`將 ${dateStr} 設為節假日\n名稱（選填，例如：聖誕節）`,"");
+    if(name===null) return;
+    S.settings.holidays[dateStr]=name.trim();
+  }
+  saveSettings(S.settings);
+  render();
 }
 
 // ── ACTIONS ────────────────────────────────────────────────────
