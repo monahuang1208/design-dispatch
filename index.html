@@ -295,7 +295,7 @@ if(c.notionProject && syncToNotion){
 fetch("https://lczpbtkoxsvlsucbqoxp.supabase.co/functions/v1/sync-to-notion",{
 method:"POST",
 headers:{"Content-Type":"application/json","apikey":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxjenBidGtveHN2bHN1Y2Jxb3hwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkxMDgzNzUsImV4cCI6MjA5NDY4NDM3NX0.KtA-AwVW2ecHajexiKsiM-ZKLgG3wC8pcpq4vPp3SHw"},
-body:JSON.stringify({id:c.id,notionProject:c.notionProject,notionPageId:c.notionPageId||"",date:c.date,jobTypes:c.jobTypes,note:c.note,designers:c.designers,sales:c.sales,deadline:c.deadline,market:c.market})
+body:JSON.stringify({id:c.id,notionProject:c.notionProject,notionPageId:c.notionPageId||"",date:c.date,jobTypes:c.jobTypes,note:c.note,designers:c.designers,sales:salesArr(c.sales),deadline:c.deadline,market:c.market})
 }).then(r=>r.json()).then(d=>{
 if(d.pageId&&d.pageId!==c.notionPageId){const idx=S.cases.findIndex(x=>x.id===c.id);if(idx>=0)S.cases[idx].notionPageId=d.pageId;}
 }).catch(e=>console.error("notion sync error",e));
@@ -456,7 +456,7 @@ return {
 id:c.id, date:c.date, deadline:c.deadline||null,
 deadline_time:c.deadlineTime||null,
 market:c.market, job_types:c.jobTypes||[],
-designers:c.designers||[], sales:c.sales||null,
+designers:c.designers||[], sales:salesArr(c.sales).join(", ")||null,
 status:c.status, note:c.note||null,
 email_link:c.emailLink||null,
 designer_status:c.designerStatus||null,
@@ -472,7 +472,7 @@ return {
 id:r.id, date:r.date, deadline:r.deadline||"",
 deadlineTime:r.deadline_time||"",
 market:r.market, jobTypes:r.job_types||[],
-designers:r.designers||[], sales:r.sales||"",
+designers:r.designers||[], sales:salesArr(r.sales),
 status:r.status, note:r.note||"",
 emailLink:r.email_link||"",
 designerStatus:r.designer_status||{},
@@ -536,7 +536,7 @@ reader.readAsDataURL(file);
 // CSV Export
 function exportCSV(cases){
 const header = ["日期","截止日","市場","案件種類","設計師","業務","狀態","信件連結","備註"];
-const rows = cases.map(c=>[c.date,c.deadline||"",c.market,toArr(c.jobTypes).join("/"),toArr(c.designers).join("/"),c.sales||"",c.status,c.emailLink||"",c.note||""].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(","));
+const rows = cases.map(c=>[c.date,c.deadline||"",c.market,toArr(c.jobTypes).join("/"),toArr(c.designers).join("/"),salesArr(c.sales).join("/"),c.status,c.emailLink||"",c.note||""].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(","));
 const csv = [header.join(","),...rows].join("\n");
 const blob = new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8;"});
 const url = URL.createObjectURL(blob);
@@ -705,6 +705,8 @@ document.getElementById("excel-export-overlay")?.remove();
 // ── MULTI-VALUE HELPERS ────────────────────────────────────────
 // Normalize old single-string fields to arrays
 function toArr(v){ if(!v) return []; if(Array.isArray(v)) return v; return [v]; }
+// 業務可複選：記憶體中為陣列，資料庫存成 "A, B" 字串（相容舊的單一業務資料）
+function salesArr(v){ if(!v) return []; if(Array.isArray(v)) return v.filter(Boolean); return String(v).split(/\s*,\s*/).filter(Boolean); }
 function arrLabel(arr){ return toArr(arr).join(", ")||"—"; }
 function getFiscalYear(dateStr){ if(!dateStr) return null; const y=parseInt(dateStr.slice(0,4)),m=parseInt(dateStr.slice(5,7)); return m>=12?y+1:y; }
 function fiscalYear(){ const n=new Date(); return n.getMonth()===11?n.getFullYear()+1:n.getFullYear(); }
@@ -742,7 +744,7 @@ return S.cases.filter(c=>
 (!f.designer || toArr(c.designers).includes(f.designer)) &&
 (!f.jobType || toArr(c.jobTypes).includes(f.jobType)) &&
 (!f.status || c.status===f.status) &&
-(!f.sales || c.sales===f.sales)
+(!f.sales || salesArr(c.sales).includes(f.sales))
 );
 }
 
@@ -813,7 +815,7 @@ ${showDlPill?dlPill(c.deadline):""}
 <td>${badge(c.market,"#EEEEFF","#4361EE")}</td>
 <td>${toArr(c.jobTypes).map(j=>{ const nj=normalizeType(j); return badge(nj,typeColor(nj,types)+"28",typeColor(nj,types)); }).join(" ")}</td>
 <td style="font-size:12px;font-weight:600">${arrLabel(c.designers)}</td>
-<td style="font-size:11px;color:#888">${c.sales||"—"}</td>
+<td style="font-size:11px;color:#888">${salesArr(c.sales).join(", ")||"—"}</td>
 <td>${statusPill(c.status)}</td>
 <td style="font-size:11px;color:#888">${c.note||"—"}</td>
 <td>${reviewBadge}</td>
@@ -1408,7 +1410,7 @@ const goodCases=fyCases.filter(c=>c.review==="順利");
             <span style="font-size:14px;font-weight:500;color:var(--text)">${title}</span>
             ${scopeBadge}
           </div>
-          <div style="font-size:12px;color:var(--text3)">${c.market}${c.sales?" · "+c.sales:""} · ${arrLabel(c.designers)} · ${c.date}</div>
+          <div style="font-size:12px;color:var(--text3)">${c.market}${salesArr(c.sales).length?" · "+salesArr(c.sales).join(", "):""} · ${arrLabel(c.designers)} · ${c.date}</div>
           ${notePreview&&!isExp?`<div style="font-size:12px;color:var(--text2);margin-top:3px;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${notePreview}</div>`:""}
           ${expanded}
         </div>
@@ -1566,6 +1568,23 @@ function renderModal(){
     <div class="ms-chips" id="ms-designer-chips">${sel.map(d=>`<span class="ms-chip">${d}<button class="ms-chip-x" onclick="toggleModalDesigner('${d}',false)">×</button></span>`).join("")}</div>`;
   }
 
+  function msSales(){
+    const sel=salesArr(c.sales);
+    const opts=[...new Set([...sales,...sel])].map(s=>`
+      <label class="ms-item${sel.includes(s)?" checked":""}">
+        <input type="checkbox" value="${s}" ${sel.includes(s)?"checked":""} onchange="toggleModalSales('${s}',this.checked)"/>
+        ${s}
+      </label>`).join("");
+    const label=sel.length?sel.join(", "):"選擇業務…";
+    return `<div class="ms-wrap" id="ms-sales-wrap">
+      <button type="button" class="ms-trigger" id="ms-sales-btn" onclick="toggleMsDropdown('ms-sales')">
+        <span class="ms-trigger-text">${label}</span><span class="ms-trigger-arrow">▾</span>
+      </button>
+      <div class="ms-dropdown" id="ms-sales-dd" style="display:none">${opts}</div>
+    </div>
+    <div class="ms-chips" id="ms-sales-chips">${sel.map(s=>`<span class="ms-chip">${s}<button class="ms-chip-x" onclick="toggleModalSales('${s}',false)">×</button></span>`).join("")}</div>`;
+  }
+
   // Build multi-select HTML for jobTypes
   function msJobTypes(){
     const sel=c.jobTypes||[];
@@ -1620,9 +1639,7 @@ function renderModal(){
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px">
         <div class="fg-modal"><label>Market</label><select id="f-market" onchange="onMarketChange(this.value)">${markets.map(m=>`<option${m===c.market?" selected":""}>${m}</option>`).join("")}</select></div>
         <div class="fg-modal"><label>Type</label>${msJobTypes()}</div>
-        <div class="fg-modal"><label>Account</label>
-          <select id="f-sales-select">${["",  ...sales].map(s=>`<option${s===c.sales?" selected":""}>${s}</option>`).join("")}</select>
-        </div>
+        <div class="fg-modal"><label>Account</label>${msSales()}</div>
       </div>
       <div class="form-row single">
         <div class="fg-modal"><label>Designer</label>${msDesigners()}</div>
@@ -1973,7 +1990,6 @@ function syncModalFields(){
     status: document.getElementById("f-status")?.value,
     note: document.getElementById("f-note")?.value,
     notionProject: document.getElementById("f-notion-project")?.value||"",
-    sales: document.getElementById("f-sales-select")?.value||"",
     review: reviewEl?reviewEl.value:(S.modal._preset?.review||S.modal.review||""),
   };
   if(S.modal._preset){
@@ -1990,6 +2006,15 @@ function toggleModalDesigner(name,checked){
   const updated=checked?[...new Set([...cur,name])]:cur.filter(d=>d!==name);
   if(S.modal._preset){ S.modal._preset.designers=updated; }
   else { S.modal.designers=updated; }
+  render();
+}
+function toggleModalSales(name,checked){
+  syncModalFields();
+  if(!S.modal||S.modal==="new") S.modal={_preset:{jobTypes:[],designers:[],sales:[]}};
+  const cur=salesArr(S.modal._preset?S.modal._preset.sales:S.modal.sales);
+  const updated=checked?[...new Set([...cur,name])]:cur.filter(x=>x!==name);
+  if(S.modal._preset){ S.modal._preset.sales=updated; }
+  else { S.modal.sales=updated; }
   render();
 }
 function toggleModalJobType(name,checked){
@@ -2033,7 +2058,7 @@ function saveCase(id){
   const curDesigners = isNew ? toArr(S.modal._preset?.designers) : toArr(S.modal.designers);
   const curJobTypes  = isNew ? toArr(S.modal._preset?.jobTypes)  : toArr(S.modal.jobTypes);
   const curReview    = isNew ? (S.modal._preset?.review||"")     : (S.modal.review||"");
-  const sales=document.getElementById("f-sales-select")?.value||"";
+  const sales=salesArr(isNew ? S.modal._preset?.sales : S.modal.sales);
   const notionProject=document.getElementById("f-notion-project")?.value.trim()||"";
   const notionPageId=(isNew?"":(S.modal.notionPageId||""));
   const c={
@@ -2068,7 +2093,7 @@ function saveCase(id){
   // 只有 Notion 會用到的欄位有變動時才同步（回顧、狀態等不觸發）
   const prev=(id&&!isNew)?S.cases.find(x=>x.id===id):null;
   const NOTION_FIELDS=["date","deadline","market","jobTypes","designers","sales","note","notionProject"];
-  const norm=(k,v)=>(k==="jobTypes"||k==="designers")?JSON.stringify(toArr(v)):String(v??"").trim();
+  const norm=(k,v)=>(k==="jobTypes"||k==="designers")?JSON.stringify(toArr(v)):k==="sales"?JSON.stringify([...salesArr(v)].sort()):String(v??"").trim();
   const notionChanged=!prev||NOTION_FIELDS.some(k=>norm(k,prev[k])!==norm(k,c[k]));
   if(id&&!isNew){ S.cases=S.cases.map(x=>x.id===id?c:x); }
   else { S.cases=[c,...S.cases]; }
@@ -2146,6 +2171,10 @@ function parseEmail(){
     else if(S.modal){ S.modal.jobTypes=[result.jobType]; }
   }
   if(result.deadline){ const el=document.getElementById("f-deadline"); if(el) el.value=result.deadline; }
+  if(result.sales&&S.modal){
+    if(S.modal._preset){ S.modal._preset.sales=[...new Set([...salesArr(S.modal._preset.sales),result.sales])]; }
+    else { S.modal.sales=[...new Set([...salesArr(S.modal.sales),result.sales])]; }
+  }
   if(result.designer){
     if(S.modal&&S.modal._preset){ S.modal._preset.designers=[result.designer]; }
     else if(S.modal){ S.modal.designers=[result.designer]; }
